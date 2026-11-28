@@ -125,6 +125,13 @@ footer{margin-top:40px;font-size:13px;line-height:19px;color:var(--low)}
 .wherenote{margin:8px 0 0;font-size:13px;color:var(--low)}
 .wherenote:empty{display:none}
 
+.apppromo{display:flex;align-items:center;gap:12px;background:var(--s1);border:1px solid var(--divider);border-radius:14px;padding:12px 14px;margin:14px 0}
+.apppromo.hidden{display:none}
+.apppromo .aptext{flex:1;display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--mid)}
+.apppromo .aptext b{color:var(--hi);font-size:15px}
+.apppromo .btn{text-decoration:none;white-space:nowrap}
+.apclose{background:none;border:0;color:var(--low);font-size:20px;line-height:1;cursor:pointer;padding:0 2px}
+.apclose:hover{color:var(--hi)}
 .gethaul{margin-top:40px}
 .ghtitle{font-family:'Bricolage Grotesque',sans-serif;font-size:26px;margin:0 0 4px}
 .ghgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}

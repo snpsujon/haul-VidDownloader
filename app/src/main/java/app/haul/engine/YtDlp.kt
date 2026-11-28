@@ -6,6 +6,7 @@ import app.haul.data.Accounts
 import app.haul.data.Channel
 import app.haul.data.DownloadEntity
 import app.haul.data.MediaType
+import app.haul.data.SponsorBlockMode
 import app.haul.data.SubtitleMode
 import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
@@ -111,6 +112,8 @@ class YtDlp(private val context: Context, private val accounts: Accounts) {
         workDir: File,
         useAria2c: Boolean,
         processId: String,
+        sponsorBlock: SponsorBlockMode = SponsorBlockMode.OFF,
+        splitChapters: Boolean = false,
         onProgress: (ProgressSnapshot) -> Unit,
     ): DownloadResult = withContext(Dispatchers.IO) {
         if (!ensureReady()) throw EngineException("The download engine could not start.", "")
@@ -130,7 +133,19 @@ class YtDlp(private val context: Context, private val accounts: Accounts) {
         req.addOption("-f", item.formatSelector)
         req.addOption("--embed-metadata")
         addJsRuntime(req)
-        TrimRange.decode(item.trim)?.let { req.addCommands(Trim.ytDlpArgs(it)) }
+        val trim = TrimRange.decode(item.trim)
+        trim?.let { req.addCommands(Trim.ytDlpArgs(it)) }
+        when (sponsorBlock) {
+            SponsorBlockMode.REMOVE -> req.addOption("--sponsorblock-remove", SPONSOR_CATEGORIES)
+            SponsorBlockMode.MARK -> req.addOption("--sponsorblock-mark", SPONSOR_CATEGORIES)
+            SponsorBlockMode.OFF -> {}
+        }
+        // Chapters go in a subfolder, so the full file is still the only one at the top.
+        val split = splitChapters && trim == null
+        if (split) {
+            req.addOption("--split-chapters")
+            req.addOption("-o", "chapter:$CHAPTER_DIR/%(title).100B - %(section_number)03d %(section_title).100B.%(ext)s")
+        }
 
         when (item.mediaType) {
             MediaType.VIDEO -> {
@@ -190,7 +205,10 @@ class YtDlp(private val context: Context, private val accounts: Accounts) {
             val subs = if (item.subtitleMode == SubtitleMode.SRT.name) {
                 workDir.listFiles()?.filter { it.isFile && it.extension.lowercase() in SUBTITLE_EXTS }.orEmpty()
             } else emptyList()
-            DownloadResult(file, all, subs)
+            val chapters = if (split) {
+                File(workDir, CHAPTER_DIR).listFiles()?.filter { it.isFile && !it.name.contains(".part") }?.sortedBy { it.name }.orEmpty()
+            } else emptyList()
+            DownloadResult(file, all, subs + chapters)
         } catch (e: YoutubeDL.CanceledException) {
             throw EngineException("Canceled", log.toString(), canceled = true)
         } catch (e: EngineException) {
@@ -300,6 +318,10 @@ class YtDlp(private val context: Context, private val accounts: Accounts) {
     companion object {
         private const val TAG = "YtDlp"
         private val SUBTITLE_EXTS = setOf("srt", "vtt", "ass", "ttml", "srv3", "json3")
+        private const val CHAPTER_DIR = "chapters"
+
+        /** Sponsors, self-promotion, "like and subscribe" reminders and the non-music parts of music videos. */
+        const val SPONSOR_CATEGORIES = "sponsor,selfpromo,interaction,music_offtopic"
 
         /** yt-dlp release names look like "yt-dlp 2026.10.09"; keep the version only. */
         fun normaliseVersion(v: String): String = v.trim().removePrefix("yt-dlp").trim().ifEmpty { v }

@@ -37,7 +37,20 @@ type message struct {
 	SubLangs string   `json:"subLangs,omitempty"` // like "en" or "bn,en"
 	Thumb    string   `json:"thumb,omitempty"`    // "", "embed" or "file"
 	Paths    []string `json:"paths,omitempty"`
+
+	Container    string `json:"container,omitempty"`    // video: "mp4" (default), "mkv" or "webm"
+	AudioLang    string `json:"audioLang,omitempty"`    // audio track language, like "en" or "es-419"
+	SponsorBlock string `json:"sponsorBlock,omitempty"` // "", "remove" or "mark" (as chapters)
+	Chapters     bool   `json:"chapters,omitempty"`     // also save each chapter as its own file
 }
+
+// features lists what this helper can do, so the extension and the website know what they can
+// send it instead of using the server.
+var features = []string{"clip", "subs", "audioLang", "container", "sponsorblock", "chapters"}
+
+// SponsorBlock segments Haul removes or marks: sponsors, self-promotion, "like and subscribe"
+// reminders and the non-music parts of music videos.
+const sponsorCategories = "sponsor,selfpromo,interaction,music_offtopic"
 
 type out map[string]any
 
@@ -99,9 +112,11 @@ func handle(m message) {
 	switch m.Type {
 	case "hello":
 		send(out{"req": m.Req, "type": "hello", "version": version, "ready": fileExists(ytdlpPath()) && fileExists(ffmpegPath()),
-			"ytdlp": ytdlpVersion(), "ffmpeg": fileExists(ffmpegPath()), "folder": defaultFolder()})
+			"ytdlp": ytdlpVersion(), "ffmpeg": fileExists(ffmpegPath()), "folder": defaultFolder(), "features": features})
 	case "download":
 		go runDownload(m)
+	case "formats":
+		go runFormats(m)
 	case "cancel":
 		jobsMu.Lock()
 		if j := jobs[m.ID]; j != nil && j.cmd.Process != nil {
@@ -170,7 +185,26 @@ func folderFor(custom string) (string, error) {
 	return dir, os.MkdirAll(dir, 0o755)
 }
 
-var subLangsRe = regexp.MustCompile(`^[A-Za-z0-9,.*_-]{1,60}$`)
+var (
+	subLangsRe  = regexp.MustCompile(`^[A-Za-z0-9,.*_-]{1,60}$`)
+	audioLangRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,20}$`)
+)
+
+// container is the video container asked for, or mp4.
+func container(m message) string {
+	if m.Container == "mkv" || m.Container == "webm" {
+		return m.Container
+	}
+	return "mp4"
+}
+
+// splitting is true when each chapter should also be saved on its own (not for clips or playlists).
+func splitting(m message) bool {
+	return m.Chapters && !m.Playlist && m.Start <= 0 && m.End <= 0
+}
+
+// chapterSuffix names the folder chapter files go in, next to the full file.
+const chapterSuffix = " (chapters)"
 
 func ytdlpArgs(m message, dir string) []string {
 	name := "%(title).150B [%(id)s]" + clipTag(m) + audioTag(m) + ".%(ext)s"
@@ -206,7 +240,11 @@ func ytdlpArgs(m message, dir string) []string {
 		if !subLangsRe.MatchString(langs) {
 			langs = "en"
 		}
-		a = append(a, "--write-subs", "--write-auto-subs", "--sub-langs", langs, "--convert-subs", "srt")
+		subFmt := "srt"
+		if container(m) == "webm" {
+			subFmt = "vtt" // WebM only holds WebVTT
+		}
+		a = append(a, "--write-subs", "--write-auto-subs", "--sub-langs", langs, "--convert-subs", subFmt)
 		if m.Subs == "embed" {
 			a = append(a, "--embed-subs")
 		}
@@ -217,18 +255,49 @@ func ytdlpArgs(m message, dir string) []string {
 	case "file":
 		a = append(a, "--write-thumbnail", "--convert-thumbnails", "jpg")
 	}
+	lang := ""
+	if audioLangRe.MatchString(m.AudioLang) {
+		lang = "[language=" + m.AudioLang + "]"
+	}
 	if m.Mode == "audio" {
 		f := m.AudioFormat
 		if f != "mp3" && f != "m4a" && f != "opus" {
 			f = "mp3"
 		}
-		a = append(a, "-f", "ba/b", "-x", "--audio-format", f, "--audio-quality", "0", "--embed-metadata")
-	} else {
-		sort := "res,vcodec:h264,acodec:aac"
-		if _, err := strconv.Atoi(m.Quality); err == nil {
-			sort = "res:" + m.Quality + ",vcodec:h264,acodec:aac"
+		sel := "ba/b"
+		if lang != "" {
+			sel = "ba" + lang + "/" + sel
 		}
-		a = append(a, "-f", "bv*+ba/b", "-S", sort, "--merge-output-format", "mp4", "--embed-metadata")
+		a = append(a, "-f", sel, "-x", "--audio-format", f, "--audio-quality", "0", "--embed-metadata")
+	} else {
+		res := "res"
+		if _, err := strconv.Atoi(m.Quality); err == nil {
+			res = "res:" + m.Quality
+		}
+		sel := "bv*+ba/b"
+		if lang != "" {
+			sel = "bv*+ba" + lang + "/" + sel
+		}
+		switch container(m) {
+		case "mkv":
+			// MKV holds any codec, so take the best and rewrap single files too.
+			a = append(a, "-f", sel, "-S", res, "--merge-output-format", "mkv", "--remux-video", "mkv")
+		case "webm":
+			// Prefer VP9/AV1 with Opus; sites without them fall back to MKV.
+			a = append(a, "-f", sel, "-S", res+",vcodec:vp9,acodec:opus", "--merge-output-format", "webm/mkv")
+		default:
+			a = append(a, "-f", sel, "-S", res+",vcodec:h264,acodec:aac", "--merge-output-format", "mp4")
+		}
+		a = append(a, "--embed-metadata")
+	}
+	switch m.SponsorBlock {
+	case "remove":
+		a = append(a, "--sponsorblock-remove", sponsorCategories)
+	case "mark":
+		a = append(a, "--sponsorblock-mark", sponsorCategories)
+	}
+	if splitting(m) {
+		a = append(a, "--split-chapters", "-o", "chapter:%(title).150B [%(id)s]"+chapterSuffix+"/%(section_number)03d - %(section_title).100B.%(ext)s")
 	}
 	return append(a, "--", m.URL)
 }
@@ -382,8 +451,17 @@ func runDownload(m message) {
 		}
 		fail(friendly(lastErr))
 	default:
-		log.Printf("done %s %s", m.ID, file)
-		send(out{"type": "done", "id": m.ID, "file": file})
+		res := out{"type": "done", "id": m.ID, "file": file}
+		if splitting(m) {
+			if folder, n := chapterFolder(file); n > 0 {
+				res["file"], res["saved"] = folder, n
+				res["note"] = fmt.Sprintf("%d chapters, plus the full file", n)
+			} else {
+				res["note"] = "This video has no chapters, so it was saved as one file."
+			}
+		}
+		log.Printf("done %s %s", m.ID, res["file"])
+		send(res)
 	}
 }
 
@@ -398,6 +476,23 @@ func untag(m message, file string) string {
 		return final
 	}
 	return file
+}
+
+// chapterFolder finds the folder of chapter files saved next to file, and how many there are.
+func chapterFolder(file string) (string, int) {
+	base := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	dir := filepath.Join(filepath.Dir(file), base+chapterSuffix)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", 0
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() {
+			n++
+		}
+	}
+	return dir, n
 }
 
 func pathExists(p string) bool {

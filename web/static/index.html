@@ -45,6 +45,13 @@
   </div>
   <p class="sub wherenote" id="wherenote"></p>
 
+  <!-- "Try our Android app", shown once an APK is uploaded, until it's closed -->
+  <div class="apppromo hidden" id="apppromo">
+    <div class="aptext"><b>Try our Android app</b><span id="aptext">Save videos and music right on your phone, even in the background.</span></div>
+    <a class="btn small" id="apget" href="#gethaul">Get the app</a>
+    <button type="button" class="apclose" id="apclose" aria-label="Close" title="Don't show this again">×</button>
+  </div>
+
 
   <div class="card hidden" id="keycard">
     <div class="label" style="margin-bottom:8px">Access key</div>
@@ -85,6 +92,8 @@
         <label id="subs-wrap">Subtitles<select id="subs"><option value="">None</option></select></label>
         <label>Clip from<input id="start" class="time" placeholder="0:00" inputmode="numeric" aria-label="Clip start"></label>
         <label>to<input id="end" class="time" placeholder="end" inputmode="numeric" aria-label="Clip end"></label>
+        <label id="sb-wrap" class="hidden">Sponsor segments<select id="sponsorblock"><option value="off">Keep</option><option value="remove">Cut out</option><option value="mark">Mark as chapters</option></select></label>
+        <label id="split-wrap" class="check hidden"><input type="checkbox" id="split"> Also save each chapter as its own file</label>
       </div>
       <div class="chapters hidden" id="chapters"></div>
       <button type="button" class="linkbtn" id="directbtn">Show direct links (no server download)</button>

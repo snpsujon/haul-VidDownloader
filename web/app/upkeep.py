@@ -8,7 +8,7 @@ import shutil
 import threading
 import time
 
-from . import config, cookies, engine, notify, settings, store
+from . import config, cookies, engine, notify, reports, settings, store
 
 log = logging.getLogger("haul.upkeep")
 _stop = threading.Event()
@@ -52,6 +52,10 @@ def alerts() -> list[dict]:
             continue
         if s["total"] >= 5 and s["failed"] / s["total"] >= 0.5:
             out.append({"level": "warn", "kind": "failures", "key": f"site-failing-{s['site']}", "text": f"{s['site']}: {s['failed']} of {s['total']} downloads failed today."})
+
+    for r in reports.spikes(6, 3):
+        out.append({"level": "warn", "kind": "failures", "key": f"reports-{r['site']}",
+                    "text": f"{r['site']}: {r['people']} people reported failed downloads in the last 6 hours ({r['n']} reports). See Failures."})
 
     du = shutil.disk_usage(config.DATA_DIR)
     if du.free < 2 * 1024 ** 3 or du.free / du.total < 0.05:

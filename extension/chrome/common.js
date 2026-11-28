@@ -6,6 +6,7 @@ const HOST_NAME = 'app.haul.helper';
 const SITE_URL = 'https://stackforge-pro.xyz';
 const HELPER_DOWNLOAD_URL = 'https://stackforge-pro.xyz/helper'; // helper download page with setup steps
 const RELEASES_URL = SITE_URL + '/api/releases';
+const ANDROID_URL = SITE_URL + '/get/android'; // always the newest Haul APK
 // macOS and Linux install the helper with this line in Terminal. Windows downloads haul-helper.exe.
 const INSTALL_CMD = `curl -fsSL ${SITE_URL}/install.sh | sh`;
 const IS_WINDOWS = /^win/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -14,18 +15,24 @@ const DEFAULTS = {
   qrMode: 'haul',       // 'haul': haul://save?url=… opens Haul directly. 'plain': the page link itself
   tab: 'phone',         // last popup tab: 'phone' | 'pc'
   mode: 'video',        // 'video' | 'audio'
-  quality: '1080',      // 'best' | '2160' | '1440' | '1080' | '720' | '480'
+  quality: '1080',      // 'best', or the highest resolution to save, like '1080' (the smaller side)
   audioFormat: 'mp3',   // 'mp3' | 'm4a' | 'opus'
   folder: '',           // empty: the helper's default (Downloads\Haul)
-  inpageButton: false,  // Haul button on videos; also needs the optional <all_urls> host permission
+  inpageButton: true,   // Haul button on videos (also needs the optional <all_urls> host permission; a welcome tab asks at install)
+  appPromo: true,       // "Try the Android app" card in the popup, until it's closed
   hiddenSites: [],      // hostnames where the button is turned off
   youtubeButton: false, // the button on YouTube too (off by default: the Web Store is strict about YouTube)
   subs: 'off',          // 'off' | 'embed' | 'file' (video only)
   subLangs: 'en',       // yt-dlp language list, like 'en' or 'bn,en'
   thumb: 'off',         // cover art: 'off' | 'embed' | 'file'
+  container: 'mp4',     // video file type: 'mp4' | 'mkv' | 'webm'
+  sponsorBlock: 'off',  // 'off' | 'remove' (cut sponsor segments out) | 'mark' (as chapters)
+  chapters: false,      // also save each chapter as its own file
+  reports: false,       // send failure reports to the Haul website (opt-in)
 };
 
 const MAX_HISTORY = 500;
+const BROWSER_NAME = /Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
 
 const YOUTUBE_HOSTS = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/i;
 const ALL_SITES = { origins: ['<all_urls>'] };
@@ -36,6 +43,31 @@ function getSettings() {
 
 function saveSettings(patch) {
   return chrome.storage.sync.set(patch);
+}
+
+// ---- Qualities a video really has (the helper asks yt-dlp; see formats.go) ----
+
+function qualityName(res) {
+  return res >= 4320 ? '8K' : res >= 2160 ? '4K' : res + 'p';
+}
+
+function fmtSize(bytes, approx) {
+  if (!bytes) return '';
+  const mb = bytes / 1048576;
+  const text = mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb >= 10 ? Math.round(mb) + ' MB' : mb.toFixed(1) + ' MB';
+  return (approx ? '~' : '') + text;
+}
+
+// The quality a download will get with this setting: the highest one at or under it.
+function pickQuality(list, setting) {
+  if (setting === 'best') return list[0];
+  return list.find((q) => q.res <= Number(setting)) || list[list.length - 1];
+}
+
+// The size of an audio download. MP3 is re-encoded, so its size is always an estimate.
+function audioSize(audio, format) {
+  const bytes = format === 'mp3' ? audio?.mp3 : audio?.size;
+  return fmtSize(bytes, format === 'mp3' || audio?.approx);
 }
 
 function isWebUrl(url) {

@@ -206,7 +206,10 @@ class DownloadQueue(
                 }
                 if (stopping.containsKey(item.id)) return
             }
-            val result = engine.download(item, workDir(item.id), s.aria2c, processId(item.id)) { p ->
+            val result = engine.download(
+                item, workDir(item.id), s.aria2c, processId(item.id),
+                sponsorBlock = s.sponsorBlock, splitChapters = s.splitChapters,
+            ) { p ->
                 scope.launch {
                     val st = if (p.processing) Status.PROCESSING else Status.DOWNLOADING
                     dao.setProgress(item.id, p.progress, p.downloaded, p.total, p.speedBps, p.etaSec, st)
@@ -215,6 +218,7 @@ class DownloadQueue(
             dao.setStatus(item.id, Status.PROCESSING)
             val saved = storage.save(result.file, s)
             // Subtitle files go next to the video, with the same name, so players pick them up.
+            // Chapter files (when splitting is on) are named after the video, so they sort together.
             result.extras.forEach { f -> runCatching { storage.save(f, s) }.onFailure { Log.w(TAG, "could not save ${f.name}", it) } }
             val done = (dao.get(item.id) ?: item).copy(
                 status = Status.DONE,
@@ -271,6 +275,9 @@ class DownloadQueue(
             else -> {
                 dao.update(failed)
                 Notifications.failed(context, failed)
+                if (settings.current().failureReports) {
+                    scope.launch { FailureReports.send(failed, Errors.technical(log, 1), engine.version()) }
+                }
             }
         }
     }

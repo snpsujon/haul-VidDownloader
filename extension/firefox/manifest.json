@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Haul - Universal Media Downloader",
   "short_name": "Haul",
-  "version": "2.0.0",
+  "version": "2.3.0",
   "description": "Send the video you're watching to Haul on your phone, or save it on this computer.",
   "action": {
     "default_title": "Haul - Universal Media Downloader",

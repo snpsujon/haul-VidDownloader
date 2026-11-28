@@ -55,7 +55,7 @@
 
   // Pages: the sidebar picks one by the address's #hash ------------------------------------
 
-  var PAGES = ['dashboard', 'stats', 'jobs', 'log', 'app', 'notices', 'extension', 'helper', 'files', 'site', 'blocking', 'alerts', 'cookies', 'server'];
+  var PAGES = ['dashboard', 'stats', 'jobs', 'log', 'failures', 'app', 'notices', 'extension', 'helper', 'files', 'site', 'blocking', 'alerts', 'cookies', 'server'];
   function route() {
     var page = location.hash.slice(1);
     if (PAGES.indexOf(page) < 0) page = 'dashboard';
@@ -68,6 +68,7 @@
     if (token) {
       if (page === 'stats') loadStats();
       if (page === 'notices') loadNotices();
+      if (page === 'failures') loadFailures();
       if (page === 'site' || page === 'blocking' || page === 'alerts') loadSettings();
     }
     document.title = (document.querySelector('[data-nav="' + page + '"] span') || {}).textContent + ' · Haul admin';
@@ -133,6 +134,7 @@
     renderAlerts(o.alerts);
     badge('nav-alerts', (o.alerts || []).length ? String(o.alerts.length) : '');
     badge('nav-jobs', o.active_jobs ? String(o.active_jobs) : '');
+    badge('nav-failures', o.reports_today ? String(o.reports_today) : '');
     $('nav-cookies').classList.toggle('hidden', !(o.cookies && o.cookies.present && (o.cookies.ok === false || o.cookies.expired)));
     var s = o.stats || {};
     $('tiles').innerHTML =
@@ -303,6 +305,63 @@
   $('clearlog').onclick = function () {
     if (!confirm('Clear the whole request log?')) return;
     api('requests', { method: 'DELETE' }).then(function () { loadLog(true); refresh(); });
+  };
+
+  // Failures: reports from the app and the extension ----------------------------------------
+
+  var fdays = 7, fsite = null;
+  function settingsText(o, mode) {
+    o = o || {};
+    var bits = [mode || ''];
+    if (o.quality) bits.push(/^\d+$/.test(o.quality) ? o.quality + 'p' : o.quality);
+    if (o.audioFormat && mode === 'audio') bits.push(o.audioFormat);
+    if (o.container && mode !== 'audio') bits.push(o.container);
+    if (o.clip) bits.push('clip');
+    if (o.subs) bits.push('subs');
+    if (o.sponsorBlock && o.sponsorBlock !== 'off') bits.push('sponsors ' + o.sponsorBlock);
+    if (o.chapters) bits.push('chapters');
+    if (o.playlist) bits.push('playlist');
+    return bits.filter(Boolean).join(' · ');
+  }
+  function loadFailures() {
+    api('reports?days=' + fdays + (fsite ? '&site=' + encodeURIComponent(fsite) : '')).then(function (r) {
+      var people = r.sites.reduce(function (a, s) { return a + s.people; }, 0);
+      var src = {}; r.sources.forEach(function (s) { src[s.source] = s.n; });
+      $('ftiles').innerHTML = tile('Reports', r.total) + tile('Sites', r.sites.length) + tile('People', people) +
+        tile('From the app', src.app || 0) + tile('From the extension', src.extension || 0);
+      $('fsite').innerHTML = fsite ? 'Only ' + esc(fsite) + ' · <a href="#" id="fall">show all sites</a>' : '';
+      if ($('fall')) $('fall').onclick = function (e) { e.preventDefault(); fsite = null; loadFailures(); };
+      $('fsites').tBodies[0].innerHTML = r.sites.map(function (s) {
+        return '<tr><td class="mono"><b>' + esc(s.site) + '</b></td><td class="mono">' + s.n + '</td><td class="mono">' + s.people + '</td>' +
+          '<td class="mono">' + (s.today ? '<span class="bad">' + s.today + '</span>' : '0') + '</td><td class="mono">' + (s.server_failed || 0) + '</td>' +
+          '<td><small>' + esc(s.top_error) + '</small></td>' +
+          '<td><div class="rowacts"><button type="button" class="abtn small" data-fsite="' + esc(s.site) + '">Reports</button></div></td></tr>';
+      }).join('') || '<tr><td colspan="7" class="empty">No failures reported. Reports arrive only from people who turned them on.</td></tr>';
+      barlist('ferrors', r.errors, function (x) { return '<small>' + esc(x.error) + '</small>'; });
+      if (!r.errors.length) $('ferrors').innerHTML = '<p class="sub small">Nothing yet.</p>';
+      $('fcount').textContent = r.recent.length < r.total ? 'latest ' + r.recent.length + ' of ' + r.total : '';
+      $('freports').tBodies[0].innerHTML = r.recent.map(function (x) {
+        var vers = [x.version ? 'v' + x.version : '', x.helper ? 'helper ' + x.helper : '', x.ytdlp ? 'yt-dlp ' + x.ytdlp : ''].filter(Boolean).join('<br>');
+        return '<tr><td class="mono">' + esc(when(x.ts)) + '</td><td class="title"><a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.url) + '</a></td>' +
+          '<td class="mono">' + esc(x.source) + (x.platform ? '<br><small>' + esc(x.platform) + '</small>' : '') + (x.country ? ' ' + flag(x.country) : '') + '</td>' +
+          '<td class="mono"><small>' + vers + '</small></td><td class="mono"><small>' + esc(settingsText(x.options, x.mode)) + '</small></td>' +
+          '<td><small class="bad">' + esc(x.error) + '</small></td></tr>';
+      }).join('') || '<tr><td colspan="6" class="empty">No reports.</td></tr>';
+    }).catch(function () { });
+  }
+  $('frange').addEventListener('click', function (e) {
+    var n = +e.target.getAttribute('data-days'); if (!n) return;
+    fdays = n;
+    [].forEach.call(this.children, function (b) { b.setAttribute('aria-checked', String(b === e.target)); });
+    loadFailures();
+  });
+  $('fsites').addEventListener('click', function (e) {
+    var s = e.target.getAttribute('data-fsite');
+    if (s) { fsite = s; loadFailures(); }
+  });
+  $('clearreports').onclick = function () {
+    if (!confirm(fsite ? 'Clear the reports for ' + fsite + '?' : 'Clear every failure report?')) return;
+    api('reports' + (fsite ? '?site=' + encodeURIComponent(fsite) : ''), { method: 'DELETE' }).then(function () { fsite = null; loadFailures(); });
   };
 
   // Server --------------------------------------------------------------------------------

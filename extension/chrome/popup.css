@@ -31,6 +31,13 @@ header a:hover { color: var(--text); }
 #jobs li.error .line span { color: var(--danger); }
 #jobs button.link { border: 0; background: none; color: var(--signal); cursor: pointer; padding: 0; font-size: 12px; font-weight: 600; }
 #jobs button.x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 16px; line-height: 1; }
+.promo { margin-top: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.promoTop { display: flex; gap: 8px; align-items: flex-start; }
+.promoTop > div { flex: 1; }
+.promo .row { justify-content: flex-start; }
+.promo .qr { margin-top: 10px; }
+.iconbtn { background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.iconbtn:hover { color: var(--text); }
 .tip { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; text-align: center; }
 .btn.big { height: 44px; font-size: 14px; }
 #paired { margin-top: 4px; }

@@ -185,6 +185,7 @@
     show('container-wrap', video);
     show('cover-wrap', !video);
     show('subs-wrap', video && (info.subtitles || []).length > 0);
+    extrasUi();
     var rows = video ? info.video : info.audio;
     if (!rows.length) {
       $('rows').innerHTML = '<div class="row"><span class="spec">No ' + (video ? 'video' : 'audio') + ' formats found</span></div>';
@@ -208,10 +209,18 @@
 
   function updateBitrate() { show('bitrate-wrap', state.kind === 'audio' && state.choice === 'mp3'); }
 
+  // SponsorBlock only knows YouTube videos. Splitting needs at least two chapters, and no clip.
+  function sbShown() { return !!state.info && /youtube/i.test(state.info.extractor || ''); }
+  function splitShown() { return !!state.info && (state.info.chapters || []).length > 1 && !$('start').value && !$('end').value; }
+  function extrasUi() { show('sb-wrap', sbShown()); show('split-wrap', splitShown()); }
+
   function moreSummary() {
+    extrasUi();
     var bits = [];
     if ($('subs').value && state.kind === 'video') bits.push('subtitles');
     if ($('start').value || $('end').value) bits.push('clip');
+    if (sbShown() && $('sponsorblock').value !== 'off') bits.push($('sponsorblock').value === 'remove' ? 'no sponsors' : 'sponsors marked');
+    if (splitShown() && $('split').checked) bits.push('chapters');
     $('moresum').textContent = bits.length ? '· ' + bits.join(', ') : '';
   }
 
@@ -344,7 +353,7 @@
       var why = pcBlockers(start, end);
       if (!why.length) {
         $('go').disabled = true;
-        return startPcJob(state.url, state.kind, pcQuality(video ? state.choice : null), video ? 'mp3' : state.choice, state.info && state.info.title)
+        return startPcJob(state.url, state.kind, pcQuality(video ? state.choice : null), video ? 'mp3' : state.choice, state.info && state.info.title, pcExtras(start, end))
           .then(function () { hint(''); }).catch(function (e) { hint(e.message, true); })
           .finally(function () { $('go').disabled = false; });
       }
@@ -361,7 +370,9 @@
       embed_cover: $('cover').checked,
       subtitles: video && $('subs').value ? [$('subs').value] : [],
       start: start,
-      end: end
+      end: end,
+      sponsorblock: sbShown() ? $('sponsorblock').value : 'off',
+      split_chapters: splitShown() && $('split').checked
     };
     if (video && body.height === 0) body.height = null;
     $('go').disabled = true;
@@ -508,7 +519,7 @@
   // haul-helper (yt-dlp + FFmpeg), the same way the extension's popup does it. The server is
   // only asked for link info. Anything the helper can't do yet goes to the server.
 
-  var pc = { id: null, version: null, ready: false, error: null, timer: null };
+  var pc = { id: null, version: null, ready: false, error: null, timer: null, features: [] };
   var STORE_URL = 'https://chromewebstore.google.com/detail/hnicogbjbfkjlkkeajepgjkkhojceeak';
   var helperUrl = null;
   var where = store.get('where', 'pc');
@@ -565,6 +576,7 @@
         pc.version = r.version || null;
         pc.ready = !!(r.helper && r.helper.ok !== false && r.helper.ready);
         pc.error = r.helper && r.helper.error;
+        pc.features = (r.helper && r.helper.features) || [];
         renderWhere();
         restorePcJobs();
       }).catch(function () { tryOne(i + 1); });
@@ -594,13 +606,30 @@
     b.onclick = function () { where = b.getAttribute('data-where'); store.set('where', where); renderWhere(); };
   });
 
+  // What this download needs that the visitor's helper can't do (older helpers can't do much).
   function pcBlockers(start, end) {
-    var out = [];
-    if (start != null || end != null) out.push('a clip');
-    if (state.kind === 'video' && $('subs').value) out.push('subtitles');
-    if ($('lang').value) out.push('picking the audio language');
-    if (state.kind === 'video' && $('container').value !== 'mp4') out.push($('container').value.toUpperCase() + ' files');
+    var out = [], can = function (f) { return pc.features.indexOf(f) >= 0; };
+    if ((start != null || end != null) && !can('clip')) out.push('a clip');
+    if (state.kind === 'video' && $('subs').value && !can('subs')) out.push('subtitles');
+    if ($('lang').value && !can('audioLang')) out.push('picking the audio language');
+    if (state.kind === 'video' && $('container').value !== 'mp4' && !can('container')) out.push($('container').value.toUpperCase() + ' files');
+    if (sbShown() && $('sponsorblock').value !== 'off' && !can('sponsorblock')) out.push('SponsorBlock');
+    if (splitShown() && $('split').checked && !can('chapters')) out.push('splitting chapters');
     return out;
+  }
+
+  // The settings the helper takes for this download.
+  function pcExtras(start, end) {
+    var video = state.kind === 'video', x = {};
+    if (start != null) x.start = start;
+    if (end != null) x.end = end;
+    if (video) x.container = $('container').value;
+    if ($('lang').value) x.audioLang = $('lang').value;
+    // Subtitles: the one picked here, or none (not the extension's own setting).
+    if (video && $('subs').value) { x.subs = 'embed'; x.subLangs = $('subs').value; } else x.subs = 'off';
+    x.sponsorBlock = sbShown() ? $('sponsorblock').value : 'off';
+    x.chapters = splitShown() && $('split').checked;
+    return x;
   }
 
   // The helper takes a height from its list, or "best".
@@ -610,8 +639,8 @@
     return '360';
   }
 
-  function startPcJob(url, mode, quality, audioFormat, title) {
-    return extCall({ cmd: 'download', url: url, mode: mode, title: title || undefined, quality: quality, audioFormat: audioFormat }, 10000)
+  function startPcJob(url, mode, quality, audioFormat, title, extras) {
+    return extCall(Object.assign({ cmd: 'download', url: url, mode: mode, title: title || undefined, quality: quality, audioFormat: audioFormat }, extras || {}), 10000)
       .then(function (r) {
         if (!r.ok) {
           if (r.error === 'notready' || r.error === 'missing') { pc.ready = false; pc.error = r.error; renderWhere(); }
@@ -702,7 +731,9 @@
   });
   // Codec picks and sizes depend on the file type and audio track, so ask again.
   $('container').onchange = $('lang').onchange = function () { if (state.url) getInfo(state.url, true); };
-  $('subs').onchange = $('start').oninput = $('end').oninput = moreSummary;
+  $('subs').onchange = $('start').oninput = $('end').oninput = $('sponsorblock').onchange = $('split').onchange = moreSummary;
+  $('sponsorblock').value = store.get('sponsorblock', 'off');
+  $('sponsorblock').addEventListener('change', function () { store.set('sponsorblock', $('sponsorblock').value); });
   $('chapters').addEventListener('click', function (e) {
     var i = e.target.getAttribute('data-ch');
     if (i == null) return;
@@ -748,6 +779,14 @@
     function size(n) { return n ? ' · ' + bytes(n) : ''; }
     function ver(v) { return v ? 'Version ' + esc(v) : ''; }
     function notes(t) { return t ? '<p class="sub">' + esc(t) + '</p>' : ''; }
+    if (a && !store.get('apppromo.closed', false)) {
+      // On an Android phone the button downloads the APK; elsewhere it shows the Get Haul section.
+      var phone = /Android/i.test(navigator.userAgent);
+      $('apget').href = phone ? a.url : '#gethaul';
+      if (phone) { $('apget').setAttribute('download', ''); $('aptext').textContent = 'Faster on your phone: downloads keep going in the background, no browser needed.'; }
+      show('apppromo', true);
+      $('apclose').onclick = function () { show('apppromo', false); store.set('apppromo.closed', true); };
+    }
     if (a) {
       var main = a.apks.universal || a.apks[Object.keys(a.apks)[0]];
       var others = Object.keys(a.apks).filter(function (k) { return k !== 'universal'; });

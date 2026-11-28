@@ -115,6 +115,7 @@
     host.hidden = false;
     fab.classList.add('show');
     place();
+    loadFormats(linkFor(v)); // feeds: each post's video is checked when you point at it
   }
 
   function keep() {
@@ -254,17 +255,38 @@
       : item('phone', 'Send to phone', 'Scan a QR code, it opens in Haul');
     phone.onclick = pair ? sendPhone : renderQr;
 
-    const vid = item('video', 'Download video', qualityLabel());
+    // Only the qualities this video has, with sizes, once the helper has checked it.
+    const url = linkFor(pinned);
+    loadFormats(url);
+    const f = formats.get(url);
+    let vSub, vChips;
+    if (f?.video?.length) {
+      const q = pickQuality(f.video, settings.quality);
+      vSub = [qualityName(q.res), 'MP4', fmtSize(q.size, q.approx)].filter(Boolean).join(' · ');
+      vChips = chips(f.video.map((x) => [String(x.res), qualityName(x.res), fmtSize(x.size, x.approx)]),
+        String(q.res), (r) => saveSettings({ quality: r }));
+    } else if (f?.pending) {
+      vSub = 'Checking qualities…';
+      vChips = el('div', 'chips');
+      vChips.append(el('span', 'checking', 'Checking which qualities this video has…'));
+    } else if (f?.ok) {
+      vSub = 'Original quality · MP4'; // the site doesn't say, so it's saved as it is
+      vChips = el('div');
+    } else {
+      vSub = qualityLabel();
+      vChips = chips(
+        [['best', 'Best'], ['2160', '4K'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']],
+        settings.quality, (q) => saveSettings({ quality: q }),
+      );
+    }
+    const vid = item('video', 'Download video', vSub);
     vid.onclick = () => download('video');
-    const vChips = chips(
-      [['best', 'Best'], ['2160', '4K'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']],
-      settings.quality, (q) => saveSettings({ quality: q }),
-    );
 
-    const aud = item('audio', 'Download audio', settings.audioFormat.toUpperCase());
+    const aSize = f?.ok ? audioSize(f.audio, settings.audioFormat) : '';
+    const aud = item('audio', 'Download audio', [settings.audioFormat.toUpperCase(), aSize].filter(Boolean).join(' · '));
     aud.onclick = () => download('audio');
     const aChips = chips([['mp3', 'MP3'], ['m4a', 'M4A'], ['opus', 'Opus']],
-      settings.audioFormat, (f) => saveSettings({ audioFormat: f }));
+      settings.audioFormat, (fmt) => saveSettings({ audioFormat: fmt }));
 
     const extra = el('div', 'extra');
     const clip = el('button', 'mini', 'Save a clip');
@@ -317,13 +339,44 @@
 
   function chips(options, value, onPick) {
     const row = el('div', 'chips');
-    for (const [v, label] of options) {
+    for (const [v, label, note] of options) {
       const c = el('button', 'chip' + (v === value ? ' on' : ''), label);
+      if (note) c.append(el('span', 'size', note));
       c.onclick = () => onPick(v);
       row.append(c);
     }
     return row;
   }
+
+  // ---- The qualities each video really has ----
+  // The helper asks yt-dlp, which takes a few seconds, so the page's video is checked as soon as it
+  // shows up (and again when a site like YouTube moves to another video without reloading).
+
+  const formats = new Map(); // link -> { pending } | the helper's answer | { failed }
+
+  function loadFormats(url) {
+    if (formats.has(url)) return;
+    formats.set(url, { pending: true });
+    send({ cmd: 'formats', url }).then((r) => {
+      formats.set(url, r?.ok ? r : { failed: true });
+      if (pinned && linkFor(pinned) === url) renderMenu();
+    });
+  }
+
+  function watchPage() {
+    let checked = '';
+    setInterval(() => {
+      if (!settings || !enabled() || location.href === checked) return;
+      const v = [...document.querySelectorAll('video')].find((x) => {
+        const r = x.getBoundingClientRect();
+        return r.width >= MIN_W && r.height >= MIN_H;
+      });
+      if (!v) return;
+      checked = location.href;
+      loadFormats(linkFor(v));
+    }, 1500);
+  }
+  if (window.top === window) watchPage();
 
   function renderQr() {
     const url = linkFor(pinned);
@@ -565,6 +618,8 @@
     .chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 6px 50px; }
     .chip { border: 1px solid #3a362f; background: none; border-radius: 999px; padding: 1px 8px; font-size: 11px; color: #a39d92; }
     .chip.on { border-color: #ff7a3d; color: #ff7a3d; }
+    .chip .size { margin-left: 5px; opacity: .7; }
+    .checking { font-size: 11px; color: #a39d92; padding: 2px 0; }
 
     .status { margin: 6px 4px 2px; padding: 8px; border-radius: 10px; background: #2a2722; }
     .stitle { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

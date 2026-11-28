@@ -28,6 +28,9 @@ enum class Channel(val label: String) { STABLE("Stable"), NIGHTLY("Nightly") }
 
 enum class SubtitleMode(val label: String) { EMBED("Embed in the video"), SRT("Save as an .srt file") }
 
+/** SponsorBlock: what to do with segments viewers marked on YouTube videos. */
+enum class SponsorBlockMode(val label: String) { OFF("Keep them"), REMOVE("Cut them out"), MARK("Mark them as chapters") }
+
 data class AppSettings(
     val onboarded: Boolean = false,
     val saveTreeUri: String? = null,
@@ -62,6 +65,11 @@ data class AppSettings(
     /** Highest news id seen from [lastNoticeSite]; null until the first check. */
     val lastNoticeId: Long? = null,
     val lastNoticeSite: String? = null,
+    val sponsorBlock: SponsorBlockMode = SponsorBlockMode.OFF,
+    /** Also save each chapter of a video as its own file. */
+    val splitChapters: Boolean = false,
+    /** Send the link and error of failed downloads to the website (opt-in). */
+    val failureReports: Boolean = false,
 ) {
     /** "1080p MP4" */
     val videoPresetLabel: String get() = "${videoHeight}p ${videoContainer.uppercase()}"
@@ -122,6 +130,9 @@ class SettingsRepository(private val context: Context) {
         val newsEnabled = booleanPreferencesKey("news_enabled")
         val lastNoticeId = longPreferencesKey("last_notice_id")
         val lastNoticeSite = stringPreferencesKey("last_notice_site")
+        val sponsorBlock = stringPreferencesKey("sponsor_block")
+        val splitChapters = booleanPreferencesKey("split_chapters")
+        val failureReports = booleanPreferencesKey("failure_reports")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -154,6 +165,9 @@ class SettingsRepository(private val context: Context) {
             newsEnabled = p[K.newsEnabled] ?: true,
             lastNoticeId = p[K.lastNoticeId],
             lastNoticeSite = p[K.lastNoticeSite],
+            sponsorBlock = p[K.sponsorBlock]?.let { runCatching { SponsorBlockMode.valueOf(it) }.getOrNull() } ?: SponsorBlockMode.OFF,
+            splitChapters = p[K.splitChapters] ?: false,
+            failureReports = p[K.failureReports] ?: false,
         )
     }
 
@@ -198,6 +212,9 @@ class SettingsRepository(private val context: Context) {
         val now = it[K.signedInSites] ?: emptySet()
         it[K.signedInSites] = if (on) now + siteId else now - siteId
     }
+    suspend fun setSponsorBlock(m: SponsorBlockMode) = context.dataStore.edit { it[K.sponsorBlock] = m.name }
+    suspend fun setSplitChapters(on: Boolean) = context.dataStore.edit { it[K.splitChapters] = on }
+    suspend fun setFailureReports(on: Boolean) = context.dataStore.edit { it[K.failureReports] = on }
     suspend fun setSubtitles(lang: String, mode: SubtitleMode) = context.dataStore.edit {
         it[K.subtitleLang] = lang
         it[K.subtitleMode] = mode.name

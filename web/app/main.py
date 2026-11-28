@@ -161,6 +161,9 @@ class JobRequest(BaseModel):
     end: float | None = Field(None, gt=0, description="Trim: end time in seconds")
     playlist: bool = Field(False, description="Download every video in a playlist link and zip them")
     playlist_items: list[int] | None = Field(None, description="Only these playlist positions (1-based)")
+    sponsorblock: Literal["off", "remove", "mark"] = Field(
+        "off", description="SponsorBlock: cut sponsor segments out (`remove`) or mark them as chapters (`mark`)")
+    split_chapters: bool = Field(False, description="Also save each chapter as its own file; you get a zip")
 
     @model_validator(mode="after")
     def _check(self):
@@ -314,6 +317,7 @@ async def start_job(request: Request, body: JobRequest, who: str, source: str | 
                 subtitles=body.subtitles if body.kind == "video" else [],
                 selector=media.generic_selector(body.kind, height=body.height, audio_format=body.audio_format, language=lang),
                 format_sort=media.format_sort(body.container) if body.kind == "video" else [],
+                sponsorblock=body.sponsorblock,
             )
             label = (f"{body.height}p {body.container.upper()}" if body.height else f"Best {body.container.upper()}") \
                 if body.kind == "video" else _audio_label(body)
@@ -342,10 +346,16 @@ async def start_job(request: Request, body: JobRequest, who: str, source: str | 
         label += f" · {_clock(body.start or 0)}–{_clock(body.end) if body.end else 'end'}"
     if body.subtitles and body.kind == "video":
         label += " · subs " + ",".join(body.subtitles)
+    split = body.split_chapters and not trimmed and len(data.get("chapters") or []) > 1
+    if body.sponsorblock == "remove":
+        label += " · no sponsors"
+    if split:
+        label += f" · {len(data['chapters'])} chapters"
     opts = engine.Options(
         kind=body.kind, selector=selector, container=body.container, audio_format=body.audio_format,
         audio_bitrate=body.audio_bitrate, embed_cover=body.embed_cover,
         subtitles=body.subtitles if body.kind == "video" else [], start=body.start, end=body.end,
+        sponsorblock=body.sponsorblock, split_chapters=split,
     )
     return _create(request, who, body.url.strip(), label, opts, data, None, source, ver)
 
@@ -451,12 +461,14 @@ async def delete_job(job_id: str, who: str = Depends(require_key)):
 
 # Other routers and the website --------------------------------------------------------------
 
-from . import admin, legacy, pair, releases, seo  # noqa: E402  (they import names from this module)
+from . import admin, legacy, pair, releases, reports, seo  # noqa: E402  (they import names from this module)
 
 app.include_router(admin.router)
 app.include_router(releases.admin_router(admin.require_admin))
 app.include_router(releases.public_router)
 app.include_router(pair.router)
+app.include_router(reports.make_public_router(client_ip, client_country, check_visitor))
+app.include_router(reports.admin_router(admin.require_admin))
 app.include_router(seo.router)
 if config.LEGACY_API:
     app.include_router(legacy.router)

@@ -53,8 +53,31 @@ function request(msg, timeoutMs = 5000) {
   });
 }
 
+// ---- The qualities a video really has, asked of yt-dlp through the helper ----
+// Kept for a while per link, so the popup and the button on the page share one check.
+
+const formatsCache = new Map(); // url -> { at, promise }
+const FORMATS_TTL = 20 * 60 * 1000;
+
+function videoFormats(url) {
+  if (!isWebUrl(url)) return Promise.resolve({ ok: false, error: 'This page has no link Haul can download.' });
+  const hit = formatsCache.get(url);
+  if (hit && Date.now() - hit.at < FORMATS_TTL) return hit.promise;
+  const promise = (async () => {
+    const s = await helperStatus();
+    if (!s.ok) return s;
+    if (!s.ready) return { ok: false, error: 'notready' };
+    return request({ type: 'formats', url }, 70000);
+  })();
+  formatsCache.set(url, { at: Date.now(), promise });
+  promise.then((r) => { if (!r.ok) formatsCache.delete(url); });
+  if (formatsCache.size > 60) formatsCache.delete(formatsCache.keys().next().value);
+  return promise;
+}
+
 async function helperStatus() {
   const reply = await request({ type: 'hello' });
+  if (reply.ok !== false) helperInfo = { version: reply.version, ytdlp: reply.ytdlp };
   return reply.ok === false ? reply : { ok: true, ...reply };
 }
 
@@ -82,7 +105,7 @@ function onHelperMessage(msg) {
       break;
     case 'cancelled': updateJob(msg.id, { state: 'cancelled' }); break;
     case 'error':
-      updateJob(msg.id, { state: 'error', error: msg.message }).then((j) => j && notify(j));
+      updateJob(msg.id, { state: 'error', error: msg.message }).then((j) => { if (j) { notify(j); reportFailure(j); } });
       break;
   }
 }
@@ -121,8 +144,10 @@ function failActiveJobs(message) {
   });
 }
 
-const QUALITIES = ['best', '2160', '1440', '1080', '720', '480', '360'];
+// 'best', or a resolution the helper reported for the video, like '1080' or '1012'.
+const validQuality = (q) => q === 'best' || /^\d{3,4}$/.test(String(q));
 const AUDIO_FORMATS = ['mp3', 'm4a', 'opus'];
+const CONTAINERS = ['mp4', 'mkv', 'webm'];
 
 // `opts` can set quality / audioFormat for this one job, `playlist`, a clip (`start`/`end` in seconds),
 // and `source` (the website origin that asked).
@@ -140,13 +165,19 @@ async function startDownload(url, mode, title, opts = {}) {
     mode,
     title: title || hostOf(url),
     host: hostOf(url),
-    quality: QUALITIES.includes(opts.quality) ? opts.quality : s.quality,
+    quality: validQuality(opts.quality) ? String(opts.quality) : s.quality,
     audioFormat: AUDIO_FORMATS.includes(opts.audioFormat) ? opts.audioFormat : s.audioFormat,
     state: 'queued',
     percent: null,
     created: Date.now(),
   };
   if (opts.source) job.source = opts.source;
+  job.container = mode === 'video' && CONTAINERS.includes(opts.container) ? opts.container : (mode === 'video' ? s.container : undefined);
+  if (typeof opts.audioLang === 'string' && /^[A-Za-z0-9-]{1,20}$/.test(opts.audioLang)) job.audioLang = opts.audioLang;
+  job.subs = ['off', 'embed', 'file'].includes(opts.subs) ? opts.subs : s.subs;
+  job.subLangs = typeof opts.subLangs === 'string' && /^[A-Za-z0-9,.*_-]{1,60}$/.test(opts.subLangs) ? opts.subLangs : s.subLangs;
+  job.sponsorBlock = ['off', 'remove', 'mark'].includes(opts.sponsorBlock) ? opts.sponsorBlock : s.sponsorBlock;
+  job.chapters = typeof opts.chapters === 'boolean' ? opts.chapters : !!s.chapters;
   if (opts.playlist) job.playlist = true;
   const start = Number(opts.start) > 0 ? Number(opts.start) : null;
   const end = Number(opts.end) > 0 ? Number(opts.end) : null;
@@ -167,11 +198,60 @@ async function startDownload(url, mode, title, opts = {}) {
     playlist: !!job.playlist,
     start: job.start || 0,
     end: job.end || 0,
-    subs: s.subs === 'off' ? '' : s.subs,
-    subLangs: s.subLangs,
+    subs: job.subs === 'off' ? '' : job.subs,
+    subLangs: job.subLangs,
+    container: job.container || '',
+    audioLang: job.audioLang || '',
+    sponsorBlock: job.sponsorBlock === 'off' ? '' : job.sponsorBlock,
+    chapters: !!job.chapters,
     thumb: s.thumb === 'off' ? '' : s.thumb,
   });
   return { ok: true, job };
+}
+
+// ---- Failure reports (opt-in) ----
+// When a download fails and the user turned reports on, the link, the error and the versions go to
+// the Haul website, so its admin page shows which sites are breaking. Nothing else is sent.
+
+let helperInfo = {}; // the last hello from the helper: version, yt-dlp version
+
+async function reportFailure(j) {
+  if (j.error === 'missing' || j.error === 'notready') return;
+  const s = await getSettings();
+  if (!s.reports) return askForReports();
+  try {
+    await fetch(SITE_URL + '/api/reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({
+        source: 'extension',
+        version: chrome.runtime.getManifest().version,
+        helper: helperInfo.version || null,
+        ytdlp: helperInfo.ytdlp || null,
+        browser: BROWSER_NAME,
+        url: j.url,
+        mode: j.mode,
+        options: { quality: j.quality, audioFormat: j.audioFormat, container: j.container, clip: j.start != null || j.end != null,
+          subs: j.subs !== 'off', sponsorBlock: j.sponsorBlock, chapters: !!j.chapters, playlist: !!j.playlist },
+        error: String(j.error || '').slice(0, 500),
+      }),
+    });
+  } catch {}
+}
+
+// The first failure asks once whether to turn reports on.
+async function askForReports() {
+  const { reportsAsked } = await chrome.storage.local.get('reportsAsked');
+  if (reportsAsked) return;
+  await chrome.storage.local.set({ reportsAsked: true });
+  chrome.notifications.create('haul-reports', {
+    type: 'basic',
+    iconUrl: 'icons/icon128.png',
+    title: 'Help fix sites that break',
+    message: 'Turn on failure reports in Haul settings, and the link and error of failed downloads are sent so they can be fixed.',
+    contextMessage: 'Click to open settings',
+  });
 }
 
 // ---- History (kept across restarts in local storage) ----
@@ -199,6 +279,7 @@ function notify(j) {
 }
 
 chrome.notifications.onClicked.addListener(async (nid) => {
+  if (nid === 'haul-reports') { chrome.runtime.openOptionsPage(); chrome.notifications.clear(nid); return; }
   if (!nid.startsWith('haul:')) return;
   const id = nid.slice(5);
   const { jobs = [] } = await chrome.storage.session.get('jobs');
@@ -213,6 +294,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   (async () => {
     switch (msg.cmd) {
       case 'status': return helperStatus();
+      case 'formats': return videoFormats(msg.url);
       case 'download': return startDownload(msg.url, msg.mode, msg.title, msg.opts || {});
       case 'open':
         try { connect().postMessage({ type: 'open', path: msg.path }); } catch {}
@@ -361,13 +443,15 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
         return {
           ok: true,
           version: chrome.runtime.getManifest().version,
-          helper: h.ok ? { ok: true, ready: !!h.ready, version: h.version } : { ok: false, ready: false, error: h.error },
+          helper: h.ok ? { ok: true, ready: !!h.ready, version: h.version, features: h.features || [] } : { ok: false, ready: false, error: h.error },
         };
       }
       case 'download': {
         const title = typeof msg.title === 'string' ? msg.title.slice(0, 300) : '';
         const r = await startDownload(String(msg.url || ''), msg.mode, title,
-          { quality: msg.quality, audioFormat: msg.audioFormat, source: origin });
+          { quality: msg.quality, audioFormat: msg.audioFormat, source: origin, start: msg.start, end: msg.end,
+          container: msg.container, audioLang: msg.audioLang, subs: msg.subs, subLangs: msg.subLangs,
+          sponsorBlock: msg.sponsorBlock, chapters: msg.chapters });
         return r.ok ? { ok: true, job: siteJob(r.job) } : r;
       }
       case 'jobs': {
@@ -453,8 +537,11 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 // ---- Right-click menu ----
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   syncInpage();
+  // New installs: the button on videos is on by default but needs the site permission, which
+  // only a click can grant, so open the welcome card on the settings page.
+  if (details.reason === 'install') chrome.tabs.create({ url: 'options.html#welcome' });
   chrome.contextMenus.removeAll(() => {
     const contexts = ['page', 'link', 'video', 'audio'];
     chrome.contextMenus.create({ id: 'haul-phone', title: 'Send to phone', contexts });

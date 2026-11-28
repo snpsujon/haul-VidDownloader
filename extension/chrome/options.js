@@ -34,6 +34,21 @@ const $ = (id) => document.getElementById(id);
     $('details').textContent = r.ok ? r.message : r.error;
   };
 
+  // Welcome: the button on videos is on by default, but needs the site permission once.
+  const allowedNow = await chrome.permissions.contains(ALL_SITES);
+  if (settings.inpageButton && !allowedNow) {
+    $('welcome').hidden = false;
+    if (location.hash === '#welcome') $('welcome').scrollIntoView();
+    $('welcomeAllow').onclick = async () => {
+      if (await chrome.permissions.request(ALL_SITES)) {
+        await saveSettings({ inpageButton: true });
+        $('welcome').innerHTML = '<h2>All set</h2><p>Point at a video on any site and the Haul button appears in its corner.</p>';
+        $('inpageToggle').checked = true;
+        syncYt();
+      }
+    };
+  }
+
   // Download button on videos
   const toggle = $('inpageToggle');
   toggle.checked = settings.inpageButton && (await chrome.permissions.contains(ALL_SITES));
@@ -83,6 +98,20 @@ const $ = (id) => document.getElementById(id);
     $('subLangs').value = ok ? v : 'en';
     saveSettings({ subLangs: ok ? v : 'en' });
   };
+
+  // Haul for Android
+  $('androidLink').href = SITE_URL + '/#gethaul';
+  drawQr($('androidQr'), ANDROID_URL, 160);
+
+  // Video file, sponsors, chapters and reports
+  $('container').value = settings.container;
+  $('sponsorBlock').value = settings.sponsorBlock;
+  $('chapters').checked = !!settings.chapters;
+  $('reports').checked = !!settings.reports;
+  $('container').onchange = () => saveSettings({ container: $('container').value });
+  $('sponsorBlock').onchange = () => saveSettings({ sponsorBlock: $('sponsorBlock').value });
+  $('chapters').onchange = () => saveSettings({ chapters: $('chapters').checked });
+  $('reports').onchange = () => saveSettings({ reports: $('reports').checked });
 
   // Pairing
   $('pairStart').onclick = startPairing;

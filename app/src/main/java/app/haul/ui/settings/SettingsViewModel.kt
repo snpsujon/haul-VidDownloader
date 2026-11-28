@@ -17,6 +17,7 @@ import app.haul.data.AppSettings.Companion.DEFAULT_FOLDER_LABEL
 import app.haul.data.Pairing
 import app.haul.data.ShareAction
 import app.haul.data.Site
+import app.haul.data.SponsorBlockMode
 import app.haul.data.SubtitleMode
 import app.haul.data.Storage
 import app.haul.data.ThemeMode
@@ -33,7 +34,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     val settings: StateFlow<AppSettings> = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
-    enum class Picker { Video, Audio, Share, Theme, Subtitles }
+    enum class Picker { Video, Audio, Share, Theme, Subtitles, SponsorBlock }
     var picker by mutableStateOf<Picker?>(null)
 
     // Engine -------------------------------------------------------------------------------------
@@ -108,6 +109,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setConcurrent(n: Int) = viewModelScope.launch { repo.setConcurrent(n); g.queue.pump() }
     fun setMobileData(on: Boolean) = viewModelScope.launch { repo.setMobileData(on); g.queue.pump() }
     fun setAria2c(on: Boolean) = viewModelScope.launch { repo.setAria2c(on) }
+    fun setSponsorBlock(m: SponsorBlockMode) = viewModelScope.launch { repo.setSponsorBlock(m) }
+    fun setSplitChapters(on: Boolean) = viewModelScope.launch { repo.setSplitChapters(on) }
+    fun setFailureReports(on: Boolean) = viewModelScope.launch { repo.setFailureReports(on) }
 
     // Accounts -----------------------------------------------------------------------------------
 

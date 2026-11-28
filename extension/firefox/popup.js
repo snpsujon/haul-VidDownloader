@@ -44,9 +44,13 @@ async function init() {
 
   // PC
   document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
-  $('quality').value = settings.quality;
+  STATIC_QUALITIES = [...$('quality').options].map((o) => [o.value, o.textContent]);
+  renderQualities();
   $('audioFormat').value = settings.audioFormat;
-  $('quality').onchange = () => saveSettings({ quality: $('quality').value });
+  $('quality').onchange = () => {
+    settings.quality = $('quality').value;
+    saveSettings({ quality: settings.quality });
+  };
   $('audioFormat').onchange = () => saveSettings({ audioFormat: $('audioFormat').value });
   setMode(settings.mode);
   $('download').onclick = download;
@@ -67,9 +71,19 @@ async function init() {
 
   renderJobs();
 
-  if (!settings.inpageButton) {
+  if (settings.appPromo) {
+    $('appPromo').hidden = false;
+    $('promoClose').onclick = () => { $('appPromo').hidden = true; saveSettings({ appPromo: false }); };
+    $('promoOpen').onclick = () => browser.tabs.create({ url: SITE_URL + '/#gethaul' });
+    $('promoQr').onclick = () => {
+      const show = $('promoQrBox').hidden;
+      $('promoQrBox').hidden = $('promoHint').hidden = !show;
+      if (show) drawQr($('promoCanvas'), ANDROID_URL, 180);
+    };
+  }
+  if (!settings.inpageButton || !(await browser.permissions.contains(ALL_SITES))) {
     $('tip').hidden = false;
-    $('tipOn').onclick = (e) => { e.preventDefault(); browser.tabs.create({ url: 'options.html#inpage' }); };
+    $('tipOn').onclick = (e) => { e.preventDefault(); browser.tabs.create({ url: settings.inpageButton ? 'options.html#welcome' : 'options.html#inpage' }); };
   }
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === 'session' && changes.jobs) renderJobs(changes.jobs.newValue);
@@ -108,6 +122,42 @@ async function checkHelper() {
     return;
   }
   $('pcReady').hidden = false;
+  loadFormats();
+}
+
+// ---- The qualities this video really has, with sizes (the helper asks yt-dlp) ----
+
+let STATIC_QUALITIES = [];
+let formats = null;
+
+async function loadFormats() {
+  $('formatsNote').hidden = false;
+  const r = await browser.runtime.sendMessage({ cmd: 'formats', url: page.url });
+  $('formatsNote').hidden = true;
+  if (!r?.ok) return; // an older helper, or a page yt-dlp can't read: keep the usual list
+  formats = r;
+  renderQualities();
+}
+
+function renderQualities() {
+  const sel = $('quality');
+  const one = formats && scope !== 'all'; // a playlist's videos can all differ, so it keeps the usual list
+  if (one && formats.video?.length) {
+    const pick = pickQuality(formats.video, settings.quality);
+    sel.replaceChildren(...formats.video.map((q) => new Option(
+      [qualityName(q.res), fmtSize(q.size, q.approx)].filter(Boolean).join(' · '), String(q.res), false, q === pick)));
+  } else if (one) {
+    sel.replaceChildren(new Option('Original quality', settings.quality, true, true));
+  } else {
+    const list = [...STATIC_QUALITIES];
+    if (!list.some(([v]) => v === settings.quality)) list.push([settings.quality, 'Up to ' + qualityName(Number(settings.quality))]);
+    sel.replaceChildren(...list.map(([v, text]) => new Option(text, v, false, v === settings.quality)));
+  }
+  for (const o of $('audioFormat').options) {
+    o.dataset.name ||= o.textContent;
+    const size = one ? audioSize(formats.audio, o.value) : '';
+    o.textContent = [o.dataset.name, size].filter(Boolean).join(' · ');
+  }
 }
 
 function setMode(mode) {
@@ -155,6 +205,7 @@ function setScope(s) {
   $('clipRow').hidden = s === 'all';
   $('clipBox').hidden = s === 'all' || !$('clipOn').checked;
   $('download').textContent = s === 'all' ? 'Download all' : 'Download';
+  renderQualities();
 }
 
 // The current time of the biggest video on the page.

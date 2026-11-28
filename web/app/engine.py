@@ -187,6 +187,14 @@ class Options:
     start: float | None = None        # trim, seconds
     end: float | None = None
     format_sort: list[str] = field(default_factory=list)
+    sponsorblock: str = "off"         # off | remove | mark (as chapters)
+    split_chapters: bool = False      # also cut each chapter into its own file (zipped)
+
+
+# SponsorBlock segments: sponsors, self-promotion, "like and subscribe" reminders and the
+# non-music parts of music videos.
+SPONSOR_CATEGORIES = {"sponsor", "selfpromo", "interaction", "music_offtopic"}
+CHAPTER_DIR = "chapters"
 
 
 def download(url: str, workdir: Path, o: Options, *, on_progress: Callable[[dict], None],
@@ -214,15 +222,19 @@ def download(url: str, workdir: Path, o: Options, *, on_progress: Callable[[dict
             raise Cancelled()
         if d["status"] == "started":
             names = {"FFmpegMerger": "merging", "FFmpegExtractAudio": "converting",
+                     "SponsorBlock": "sponsors", "ModifyChapters": "sponsors", "FFmpegSplitChapters": "chapters",
                      "EmbedThumbnail": "tagging", "FFmpegMetadata": "tagging",
                      "FFmpegEmbedSubtitle": "subtitles", "FFmpegSubtitlesConvertor": "subtitles"}
             on_progress({"stage": names.get(d.get("postprocessor"), "processing")})
 
     pps: list[dict] = []
+    if o.sponsorblock in ("remove", "mark"):
+        pps.append({"key": "SponsorBlock", "categories": SPONSOR_CATEGORIES, "when": "after_filter"})
     opts = _base_opts() | {
         "format": o.selector,
         "paths": {"home": str(workdir), "temp": str(workdir / ".tmp")},
-        "outtmpl": "%(title).150B [%(id)s].%(ext)s",
+        "outtmpl": {"default": "%(title).150B [%(id)s].%(ext)s",
+                    "chapter": CHAPTER_DIR + "/%(section_number)03d - %(section_title).100B.%(ext)s"},
         "windowsfilenames": True,
         "progress_hooks": [hook],
         "postprocessor_hooks": [pp_hook],
@@ -255,13 +267,24 @@ def download(url: str, workdir: Path, o: Options, *, on_progress: Callable[[dict
         if o.embed_cover:
             opts["writethumbnail"] = True
             pps.append({"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"})
-    pps.append({"key": "FFmpegMetadata", "add_metadata": True})
+    if o.sponsorblock in ("remove", "mark"):
+        # Must run before FFmpegMetadata, which writes the chapters.
+        pps.append({"key": "ModifyChapters", "remove_chapters_patterns": [], "remove_ranges": [],
+                    "remove_sponsor_segments": SPONSOR_CATEGORIES if o.sponsorblock == "remove" else set(),
+                    "sponsorblock_chapter_title": "[SponsorBlock]: %(category_names)l", "force_keyframes": False})
+    pps.append({"key": "FFmpegMetadata", "add_metadata": True, "add_chapters": True})
     if o.kind == "audio" and o.embed_cover:
         pps.append({"key": "EmbedThumbnail", "already_have_thumbnail": False})
+    if o.split_chapters and o.start is None and o.end is None:
+        pps.append({"key": "FFmpegSplitChapters", "force_keyframes": False})
     opts["postprocessors"] = pps
 
     info = _run(url, opts, lambda ydl: ydl.extract_info(url, download=True), cancel)
 
+    if o.split_chapters:
+        parts = sorted(f for f in (workdir / CHAPTER_DIR).glob("*") if f.is_file()) if (workdir / CHAPTER_DIR).is_dir() else []
+        if parts:
+            return _zip_chapters(workdir, info, parts)
     if info and info.get("requested_downloads"):
         p = Path(info["requested_downloads"][-1].get("filepath") or "")
         if p.is_file():
@@ -271,6 +294,25 @@ def download(url: str, workdir: Path, o: Options, *, on_progress: Callable[[dict
     if not files:
         raise EngineError("The download finished but no file was made.")
     return max(files, key=lambda f: f.stat().st_mtime)
+
+
+def _zip_chapters(workdir: Path, info: dict | None, parts: list[Path]) -> Path:
+    """The chapter files and the full file, in one zip named after the video."""
+    import zipfile
+    full = None
+    if info and info.get("requested_downloads"):
+        p = Path(info["requested_downloads"][-1].get("filepath") or "")
+        full = p if p.is_file() else None
+    stem = full.stem if full else "chapters"
+    zpath = workdir / f"{stem} (chapters).zip"
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+        for f in parts:
+            z.write(f, f.name)
+            f.unlink(missing_ok=True)
+        if full:
+            z.write(full, full.name)
+            full.unlink(missing_ok=True)
+    return zpath
 
 
 # Admin helpers -----------------------------------------------------------------------------

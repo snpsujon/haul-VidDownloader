@@ -67,7 +67,9 @@ When the Haul browser extension (with its `haul-helper`) is installed, the site 
 visitor's own computer, like the extension's popup does: the server only looks the link up, and
 the helper runs yt-dlp and FFmpeg locally and saves to the extension's download folder. Visitors
 can switch to the server with the "Download on" toggle. Clips, subtitles, picking the audio
-language and MKV/WebM still go through the server, because the helper doesn't do those yet.
+language, MKV/WebM, SponsorBlock and splitting chapters also run on the PC with helper 0.7.0 or newer;
+the helper tells the site what it can do (`features` in its hello), and anything an older helper
+can't do goes to the server.
 
 The extension only talks to sites listed in its `externally_connectable` (stackforge-pro.xyz,
 localhost and 127.0.0.1). Add your domain there if you host the site somewhere else. The site
@@ -93,6 +95,24 @@ All on the admin page, saved in `$HAUL_DATA_DIR/settings.json` (no restart neede
 - **Server:** "Update yt-dlp now" installs the newest yt-dlp and restarts when nothing is
   downloading; "Download backup" gives a zip of the data folder's settings, log, pairings, cookies
   and releases list (optionally the release files).
+
+## SponsorBlock and chapters
+
+`POST /api/jobs` takes `"sponsorblock": "remove"` (cut sponsor segments out) or `"mark"` (keep
+them as chapters), using SponsorBlock's sponsor, self-promotion, interaction and non-music
+categories, and `"split_chapters": true`, which also cuts each chapter into its own file and
+returns a zip with the chapters and the full file. Splitting is skipped for clips and for videos
+with fewer than two chapters. The website shows these under "More options" (SponsorBlock only for
+YouTube links).
+
+## Failure reports
+
+When people turn on "Send failure reports" in the Android app or the extension, failed downloads
+are sent to `POST /api/reports` (`source`, `version`, `helper`, `ytdlp`, `platform`, `url`, `mode`,
+`options`, `error`), at most 30 an hour per address, and kept for 30 days. The admin page's
+**Failures** view groups them by site, with the number of people, the commonest error and the
+server's own failures for that site. When three or more people report the same site within six
+hours, it shows up as an alert (and goes to Telegram/email if alerts are set up).
 
 ## App notifications
 

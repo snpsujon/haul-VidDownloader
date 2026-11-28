@@ -30,6 +30,10 @@ func install() error {
 	target := filepath.Join(baseDir(), exe("haul-helper"))
 	if !samePath(self, target) {
 		step("Copying the helper to " + baseDir())
+		// Windows won't overwrite a helper the browser is still running, but it lets it be renamed.
+		// The renamed copy is removed on the next install, once nothing runs it.
+		os.Remove(target + ".old")
+		os.Rename(target, target+".old")
 		if err := copyFile(self, target); err != nil {
 			return fmt.Errorf("couldn't copy the helper (is a download running? close the browser and try again): %w", err)
 		}
@@ -86,6 +90,7 @@ func uninstall() error {
 	os.RemoveAll(binDir())
 	os.Remove(filepath.Join(baseDir(), hostName+".json"))
 	os.Remove(filepath.Join(baseDir(), hostName+".firefox.json"))
+	os.Remove(filepath.Join(baseDir(), exe("haul-helper")+".old"))
 	fmt.Println()
 	fmt.Println("Done. You can delete", baseDir(), "once this window is closed.")
 	return nil

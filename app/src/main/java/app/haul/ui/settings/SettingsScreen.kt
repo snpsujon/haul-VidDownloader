@@ -37,6 +37,7 @@ import app.haul.BuildConfig
 import app.haul.data.AppSettings
 import app.haul.data.AudioFormat
 import app.haul.data.ShareAction
+import app.haul.data.SponsorBlockMode
 import app.haul.data.SubtitleMode
 import app.haul.data.ThemeMode
 import app.haul.engine.FormatOptions
@@ -91,6 +92,11 @@ fun SettingsScreen(
                         "Subtitles",
                         if (s.subtitleLang.isBlank()) "Off" else "${FormatOptions.languageName(s.subtitleLang)}, ${s.subtitleMode.label.lowercase()}",
                         { vm.picker = SettingsViewModel.Picker.Subtitles },
+                    )
+                    SettingsRow("Sponsor segments", "SponsorBlock · ${s.sponsorBlock.label}", { vm.picker = SettingsViewModel.Picker.SponsorBlock })
+                    SettingsRow(
+                        "Save chapters as separate files", "For albums and mixes uploaded as one video",
+                        { vm.setSplitChapters(!s.splitChapters) }, switch = s.splitChapters,
                     )
                     SettingsRow("When a link is shared to Haul", s.shareAction.label, { vm.picker = SettingsViewModel.Picker.Share })
                     SettingsRow(
@@ -159,6 +165,13 @@ fun SettingsScreen(
                     SettingsRow(
                         "Check now", if (vm.appChecking) "Checking…" else "Version ${BuildConfig.VERSION_NAME}",
                         { vm.checkApp { msg -> if (msg != null) snack.show(msg) } },
+                    )
+                }
+                SettingsGroup("PRIVACY") {
+                    val site = Uri.parse(BuildConfig.WEBSITE_URL).host?.removePrefix("www.") ?: "the website"
+                    SettingsRow(
+                        "Send failure reports", "When a download fails, send its link and error to $site so broken sites get fixed",
+                        { vm.setFailureReports(!s.failureReports) }, first = true, switch = s.failureReports,
                     )
                 }
                 SettingsGroup("ABOUT") {
@@ -292,6 +305,23 @@ private fun Pickers(vm: SettingsViewModel, s: AppSettings) {
                 { vm.setSubtitles(s.subtitleLang, SubtitleMode.entries[it]) },
                 compact = true, trackColor = c.surface1,
             )
+        }
+    }
+    HaulSheet(p == SettingsViewModel.Picker.SponsorBlock, close) {
+        SheetTitle(
+            "Sponsor segments",
+            "SponsorBlock uses parts of YouTube videos that other viewers marked: sponsors, self-promotion, " +
+                "\"like and subscribe\" reminders and the non-music parts of music videos.",
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SponsorBlockMode.entries.forEach { m ->
+                val spec = when (m) {
+                    SponsorBlockMode.OFF -> "Save the whole video"
+                    SponsorBlockMode.REMOVE -> "The saved file skips them"
+                    SponsorBlockMode.MARK -> "Keeps everything, with chapters to skip them"
+                }
+                ChoiceRow(m.label, spec, "", s.sponsorBlock == m, { vm.setSponsorBlock(m); close() })
+            }
         }
     }
     HaulSheet(p == SettingsViewModel.Picker.Theme, close) {

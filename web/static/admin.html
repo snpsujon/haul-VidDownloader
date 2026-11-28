@@ -45,6 +45,7 @@
       <a href="#stats" data-nav="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Stats</span></a>
       <a href="#jobs" data-nav="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Downloads</span><span class="badge hidden" id="nav-jobs"></span></a>
       <a href="#log" data-nav="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Request log</span></a>
+      <a href="#failures" data-nav="failures"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg><span>Failures</span><span class="badge bad hidden" id="nav-failures"></span></a>
       <div class="navgroup">Publish</div>
       <a href="#app" data-nav="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg><span>Android app</span></a>
       <a href="#notices" data-nav="notices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg><span>App notifications</span></a>
@@ -115,6 +116,25 @@
       <div class="pager" id="logpager"></div>
     </div>
 
+      </section>
+      <section class="page hidden" data-page="failures">
+        <header class="phead"><h1>Failures</h1><p class="sub">Failed downloads reported by the Android app and the browser extension, from people who turned on failure reports. Use it to spot a site that broke, then try Update yt-dlp or check the link yourself. Kept for 30 days.</p></header>
+    <div class="chead" style="margin-bottom:12px"><span class="label" id="fsite"></span>
+      <div class="seg small" role="radiogroup" aria-label="Days shown" id="frange"><button type="button" data-days="1">24 hours</button><button type="button" data-days="7" aria-checked="true">7 days</button><button type="button" data-days="30">30 days</button></div></div>
+    <div class="tiles" id="ftiles"></div>
+    <div class="card">
+      <div class="chead" style="margin-bottom:10px"><div class="label">Failing sites</div>
+        <span class="cacts"><button class="abtn danger" id="clearreports" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Clear reports</button></span></div>
+      <div class="tablewrap"><table class="t" id="fsites"><thead><tr><th>Site</th><th>Reports</th><th>People</th><th>Last 24 h</th><th>Server failures</th><th>Commonest error</th><th></th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="chead" style="margin-bottom:10px"><div class="label">Commonest errors</div></div>
+      <div class="bars" id="ferrors"></div>
+    </div>
+    <div class="card">
+      <div class="chead" style="margin-bottom:10px"><div class="label">Latest reports</div><span class="label" id="fcount"></span></div>
+      <div class="tablewrap"><table class="t" id="freports"><thead><tr><th>When</th><th>Link</th><th>From</th><th>Versions</th><th>Settings</th><th>Error</th></tr></thead><tbody></tbody></table></div>
+    </div>
       </section>
       <section class="page hidden" data-page="app">
         <header class="phead"><h1>Android app</h1><p class="sub">Drop the release APK and press Publish. The version is read from the APK, and the update file phones check (<code>/app/version.json</code>) is written for you. <span id="uplimit"></span></p></header>

@@ -11,6 +11,8 @@
     h1 { font-size: 22px; margin: 0 0 24px; display: flex; align-items: center; gap: 10px; }
     h2 { font-size: 15px; margin: 0 0 4px; }
     section { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+    section.welcome { border-color: var(--signal); }
+    section.welcome .btn { margin: 4px 0 8px; }
     label.choice { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
     label.choice input { margin-top: 3px; accent-color: var(--signal); }
     ol { padding-left: 20px; margin: 10px 0; }
@@ -93,11 +95,54 @@
       <p class="muted small">Language codes separated by commas, like <code>en</code> or <code>bn,en</code>. Auto-made subtitles are used when a video has no others. Subtitles are skipped for audio.</p>
     </section>
 
+    <section id="welcome" class="welcome" hidden>
+      <h2>Welcome to Haul</h2>
+      <p>Haul puts a download button on videos as you browse. Allow it once and it's ready on every site.</p>
+      <button id="welcomeAllow" class="btn primary">Allow the button on videos</button>
+      <p class="muted small">Haul only looks for videos on the page and doesn't read or send anything else. You can turn it off below at any time.</p>
+    </section>
+
+    <section id="more">
+      <h2>Video file, sponsors and chapters</h2>
+      <p class="muted">For downloads on this PC.</p>
+      <div class="grid2">
+        <label class="field">Video file type
+          <select id="container">
+            <option value="mp4">MP4 (plays everywhere)</option>
+            <option value="mkv">MKV (best quality, any codec)</option>
+            <option value="webm">WebM (VP9/AV1)</option>
+          </select>
+        </label>
+        <label class="field">Sponsor segments (SponsorBlock)
+          <select id="sponsorBlock">
+            <option value="off">Keep them</option>
+            <option value="remove">Cut them out</option>
+            <option value="mark">Mark them as chapters</option>
+          </select>
+        </label>
+      </div>
+      <label class="choice"><input type="checkbox" id="chapters">
+        <span><strong>Also save each chapter as its own file</strong><br><span class="muted">Handy for albums and mixes uploaded as one video. The chapters go in a folder next to the full file.</span></span></label>
+      <p class="muted small">SponsorBlock uses segments other viewers marked on YouTube videos: sponsors, self-promotion, "like and subscribe" reminders and the non-music parts of music videos.</p>
+    </section>
+
+    <section id="android">
+      <h2>Haul for Android</h2>
+      <p class="muted">Save videos and music right on your phone. Scan this with your phone camera to download the app, or <a id="androidLink" href="#" target="_blank" rel="noopener">open the download page</a>.</p>
+      <div class="pairqr"><canvas id="androidQr"></canvas></div>
+    </section>
+
+    <section id="reportsBox">
+      <h2>Help fix sites that break</h2>
+      <label class="choice"><input type="checkbox" id="reports">
+        <span><strong>Send failure reports</strong><br><span class="muted">When a download fails, Haul sends its link, the error and the Haul, helper and yt-dlp versions to the Haul website. Nothing about your other browsing is sent.</span></span></label>
+    </section>
+
     <section id="inpage">
       <h2>Download button on videos</h2>
       <p class="muted">Shows a Haul button when you point at a video, with Send to phone, Download video and Download audio right there.</p>
       <label class="choice"><input type="checkbox" id="inpageToggle">
-        <span><strong>Show the button on videos</strong><br><span class="muted">Firefox will ask to let Haul see the sites you visit. Haul only looks for videos on the page and doesn't read or send anything else.</span></span></label>
+        <span><strong>Show the button on videos</strong><br><span class="muted">On by default. Firefox may ask to let Haul see the sites you visit. Haul only looks for videos on the page and doesn't read or send anything else.</span></span></label>
       <label class="choice" id="youtubeRow"><input type="checkbox" id="youtubeToggle">
         <span><strong>Also show it on YouTube</strong><br><span class="muted">Off by default. Without it, use the Haul toolbar button, the right-click menu or a keyboard shortcut on YouTube.</span></span></label>
       <div id="hiddenBox" hidden>
