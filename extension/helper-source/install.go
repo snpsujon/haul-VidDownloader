@@ -14,7 +14,7 @@ import (
 )
 
 func install() error {
-	fmt.Println("Haul helper", version)
+	banner()
 	fmt.Println("Setting up desktop downloads for the Haul browser extension.")
 	fmt.Println()
 
@@ -84,6 +84,7 @@ func install() error {
 }
 
 func uninstall() error {
+	banner()
 	step("Disconnecting from the browsers")
 	unregisterHost()
 	step("Removing yt-dlp and FFmpeg")

@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	version  = "0.7.0"
+	version  = "0.7.1"
 	hostName = "app.haul.helper"
 )
 
@@ -83,6 +83,7 @@ func main() {
 		fmt.Println("haul-helper", version)
 		return
 	default:
+		banner()
 		fmt.Println("Usage: haul-helper [install | uninstall | version]")
 		return
 	}

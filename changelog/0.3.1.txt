@@ -1,0 +1,3 @@
+- Fixed downloads from CapCut and other less common sites failing at the end with "Error opening output files"
+- Shorter file names for links with long tracking codes
+- A download is kept even if adding the title or cover art to it fails

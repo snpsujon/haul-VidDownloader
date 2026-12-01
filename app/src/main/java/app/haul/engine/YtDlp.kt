@@ -129,8 +129,9 @@ class YtDlp(private val context: Context, private val accounts: Accounts) {
         req.addOption("--fragment-retries", 10)
         req.addCommands(listOf("--retry-sleep", "exp=1:20", "--retry-sleep", "fragment:exp=1:20"))
         req.addOption("-P", workDir.absolutePath)
-        req.addOption("-o", "%(title).150B [%(id)s].%(ext)s")
+        req.addOption("-o", OUTPUT_TEMPLATE)
         req.addOption("-f", item.formatSelector)
+        req.addCommands(SAFE_NAME_ARGS)
         req.addOption("--embed-metadata")
         addJsRuntime(req)
         val trim = TrimRange.decode(item.trim)
@@ -202,20 +203,18 @@ class YtDlp(private val context: Context, private val accounts: Accounts) {
             }
             val all = log.toString() + res.out
             val file = findOutput(workDir) ?: throw EngineException("The download finished but no file was written.", all)
-            val subs = if (item.subtitleMode == SubtitleMode.SRT.name) {
-                workDir.listFiles()?.filter { it.isFile && it.extension.lowercase() in SUBTITLE_EXTS }.orEmpty()
-            } else emptyList()
-            val chapters = if (split) {
-                File(workDir, CHAPTER_DIR).listFiles()?.filter { it.isFile && !it.name.contains(".part") }?.sortedBy { it.name }.orEmpty()
-            } else emptyList()
-            DownloadResult(file, all, subs + chapters)
+            DownloadResult(file, all, extras(item, workDir, split))
         } catch (e: YoutubeDL.CanceledException) {
             throw EngineException("Canceled", log.toString(), canceled = true)
         } catch (e: EngineException) {
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Failed"
-            throw EngineException(msg, (log.toString() + "\n" + msg).trim())
+            val text = (log.toString() + "\n" + msg).trim()
+            // The video itself is fine if only the tagging step broke: keep it instead of failing.
+            val kept = if (failedWhileTagging(log.toString(), msg)) findOutput(workDir) else null
+            if (kept != null) return@withContext DownloadResult(kept, "$text\n[haul] Saved without tags.", extras(item, workDir, split))
+            throw EngineException(msg, text)
         } finally {
             cookies?.delete()
         }
@@ -300,11 +299,22 @@ class YtDlp(private val context: Context, private val accounts: Accounts) {
         text
     }.getOrNull()
 
+    private fun extras(item: DownloadEntity, workDir: File, split: Boolean): List<File> {
+        val subs = if (item.subtitleMode == SubtitleMode.SRT.name) {
+            workDir.listFiles()?.filter { it.isFile && it.extension.lowercase() in SUBTITLE_EXTS }.orEmpty()
+        } else emptyList()
+        val chapters = if (split) {
+            File(workDir, CHAPTER_DIR).listFiles()?.filter { it.isFile && !it.name.contains(".part") }?.sortedBy { it.name }.orEmpty()
+        } else emptyList()
+        return subs + chapters
+    }
+
     private fun findOutput(dir: File): File? {
         val skip = setOf("part", "ytdl", "jpg", "jpeg", "png", "webp", "json", "temp", "tmp") + SUBTITLE_EXTS
         return dir.listFiles()
             ?.filter { it.isFile && it.extension.lowercase() !in skip && !it.name.contains(".part") && !it.name.contains(".temp.") }
-            ?.maxByOrNull { it.length() }
+            // A ".unknown_video" left by an older attempt loses to the properly named file.
+            ?.maxWithOrNull(compareBy<File>({ it.extension.lowercase() != "unknown_video" }, { it.length() }))
     }
 
     /** QuickJS, built from quickjs-ng into the APK, lets yt-dlp solve YouTube's JavaScript challenges. */
@@ -319,6 +329,26 @@ class YtDlp(private val context: Context, private val accounts: Accounts) {
         private const val TAG = "YtDlp"
         private val SUBTITLE_EXTS = setOf("srt", "vtt", "ass", "ttml", "srv3", "json3")
         private const val CHAPTER_DIR = "chapters"
+
+        /** File name: title, then a short id. Long ids (whole query strings on unknown sites) are cut. */
+        const val OUTPUT_TEMPLATE = "%(title).150B [%(id).60B].%(ext)s"
+
+        /**
+         * Unknown sites give ids like "123?token=…&lang=en-1"; keep "123-1". Files whose type yt-dlp
+         * can't tell (".unknown_video") are rewrapped as MP4, or FFmpeg can't tag them.
+         */
+        val SAFE_NAME_ARGS = listOf(
+            "--replace-in-metadata", "id", """\?.*?(-\d+)?$""", "\\1",
+            "--remux-video", "unknown_video>mp4",
+        )
+
+        /** True when yt-dlp failed only while writing tags or the cover, after the file was complete. */
+        fun failedWhileTagging(log: String, error: String): Boolean {
+            if (!error.contains("Postprocessing", ignoreCase = true) && !log.contains("ERROR: Postprocessing")) return false
+            val lastStep = log.lineSequence().lastOrNull { it.startsWith("[") && !it.startsWith("[download]") && !it.startsWith("[haul]") }
+                ?: return false
+            return lastStep.startsWith("[Metadata]") || lastStep.startsWith("[EmbedThumbnail]")
+        }
 
         /** Sponsors, self-promotion, "like and subscribe" reminders and the non-music parts of music videos. */
         const val SPONSOR_CATEGORIES = "sponsor,selfpromo,interaction,music_offtopic"

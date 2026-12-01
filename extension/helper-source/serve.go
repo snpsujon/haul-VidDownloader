@@ -203,11 +203,15 @@ func splitting(m message) bool {
 	return m.Chapters && !m.Playlist && m.Start <= 0 && m.End <= 0
 }
 
+// unknownToMP4 rewraps files whose type yt-dlp can't tell (".unknown_video") as MP4.
+// FFmpeg can't add tags to a file with that name, so the download would fail at the end.
+const unknownToMP4 = "unknown_video>mp4"
+
 // chapterSuffix names the folder chapter files go in, next to the full file.
 const chapterSuffix = " (chapters)"
 
 func ytdlpArgs(m message, dir string) []string {
-	name := "%(title).150B [%(id)s]" + clipTag(m) + audioTag(m) + ".%(ext)s"
+	name := "%(title).150B [%(id).60B]" + clipTag(m) + audioTag(m) + ".%(ext)s"
 	if m.Playlist {
 		name = "%(playlist_title,playlist_id|Playlist).100B/%(playlist_autonumber)03d - " + name
 	}
@@ -222,6 +226,8 @@ func ytdlpArgs(m message, dir string) []string {
 		"--progress-template", "postprocess:HAULPP %(progress.postprocessor)s",
 		"--print", "before_dl:HAULT %(title)s",
 		"--print", "after_move:HAULF %(filepath)s",
+		// Unknown sites give ids like "123?token=...&lang=en-1"; keep "123-1" so file names stay short.
+		"--replace-in-metadata", "id", `\?.*?(-\d+)?$`, `\1`,
 	}
 	if m.Playlist {
 		a = append(a, "--yes-playlist", "--ignore-errors")
@@ -284,9 +290,9 @@ func ytdlpArgs(m message, dir string) []string {
 			a = append(a, "-f", sel, "-S", res, "--merge-output-format", "mkv", "--remux-video", "mkv")
 		case "webm":
 			// Prefer VP9/AV1 with Opus; sites without them fall back to MKV.
-			a = append(a, "-f", sel, "-S", res+",vcodec:vp9,acodec:opus", "--merge-output-format", "webm/mkv")
+			a = append(a, "-f", sel, "-S", res+",vcodec:vp9,acodec:opus", "--merge-output-format", "webm/mkv", "--remux-video", unknownToMP4)
 		default:
-			a = append(a, "-f", sel, "-S", res+",vcodec:h264,acodec:aac", "--merge-output-format", "mp4")
+			a = append(a, "-f", sel, "-S", res+",vcodec:h264,acodec:aac", "--merge-output-format", "mp4", "--remux-video", unknownToMP4)
 		}
 		a = append(a, "--embed-metadata")
 	}
@@ -297,7 +303,7 @@ func ytdlpArgs(m message, dir string) []string {
 		a = append(a, "--sponsorblock-mark", sponsorCategories)
 	}
 	if splitting(m) {
-		a = append(a, "--split-chapters", "-o", "chapter:%(title).150B [%(id)s]"+chapterSuffix+"/%(section_number)03d - %(section_title).100B.%(ext)s")
+		a = append(a, "--split-chapters", "-o", "chapter:%(title).150B [%(id).60B]"+chapterSuffix+"/%(section_number)03d - %(section_title).100B.%(ext)s")
 	}
 	return append(a, "--", m.URL)
 }

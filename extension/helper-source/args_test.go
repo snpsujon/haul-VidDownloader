@@ -39,3 +39,25 @@ func TestSponsorBlockAndChapters(t *testing.T) {
 		t.Errorf("webm subs: %s", a)
 	}
 }
+
+func TestUnknownSiteNames(t *testing.T) {
+	a := argsOf(message{ID: "1", URL: "https://e.com/v?a=1"})
+	for _, want := range []string{"[%(id).60B]", "--replace-in-metadata id", "--remux-video unknown_video>mp4"} {
+		if !strings.Contains(a, want) {
+			t.Errorf("missing %q in %s", want, a)
+		}
+	}
+	// MKV already rewraps everything; only one --remux-video may be given.
+	a = argsOf(message{ID: "1", URL: "https://e.com/v", Container: "mkv"})
+	if strings.Count(a, "--remux-video") != 1 {
+		t.Errorf("mkv remux: %s", a)
+	}
+}
+
+func TestLogoIsPlainASCII(t *testing.T) {
+	for _, r := range logo {
+		if r > 126 {
+			t.Fatalf("logo has a non-ASCII character %q", r)
+		}
+	}
+}

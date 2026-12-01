@@ -12,6 +12,7 @@ from typing import Callable
 from urllib.parse import urlparse
 
 import yt_dlp
+from yt_dlp.postprocessor import MetadataParserPP
 from yt_dlp.utils import DownloadError, ExtractorError, download_range_func
 
 from . import config, cookies
@@ -227,13 +228,15 @@ def download(url: str, workdir: Path, o: Options, *, on_progress: Callable[[dict
                      "FFmpegEmbedSubtitle": "subtitles", "FFmpegSubtitlesConvertor": "subtitles"}
             on_progress({"stage": names.get(d.get("postprocessor"), "processing")})
 
-    pps: list[dict] = []
+    # Unknown sites give ids like "123?token=...&lang=en-1"; keep "123-1" so file names stay short.
+    pps: list[dict] = [{"key": "MetadataParser", "when": "pre_process",
+                        "actions": [(MetadataParserPP.Actions.REPLACE, "id", r"\?.*?(-\d+)?$", r"\1")]}]
     if o.sponsorblock in ("remove", "mark"):
         pps.append({"key": "SponsorBlock", "categories": SPONSOR_CATEGORIES, "when": "after_filter"})
     opts = _base_opts() | {
         "format": o.selector,
         "paths": {"home": str(workdir), "temp": str(workdir / ".tmp")},
-        "outtmpl": {"default": "%(title).150B [%(id)s].%(ext)s",
+        "outtmpl": {"default": "%(title).150B [%(id).60B].%(ext)s",
                     "chapter": CHAPTER_DIR + "/%(section_number)03d - %(section_title).100B.%(ext)s"},
         "windowsfilenames": True,
         "progress_hooks": [hook],
@@ -252,6 +255,9 @@ def download(url: str, workdir: Path, o: Options, *, on_progress: Callable[[dict
         if o.container == "mkv":
             # MKV holds any codec, so single-file downloads can always be rewrapped.
             pps.append({"key": "FFmpegVideoRemuxer", "preferedformat": "mkv"})
+        else:
+            # Files whose type yt-dlp can't tell (".unknown_video") must be rewrapped, or FFmpeg can't tag them.
+            pps.append({"key": "FFmpegVideoRemuxer", "preferedformat": "unknown_video>mp4"})
         if o.subtitles:
             opts.update(writesubtitles=True, writeautomaticsub=True, subtitleslangs=o.subtitles)
             # WebM only takes WebVTT; MP4 and MKV take SRT.
