@@ -248,3 +248,17 @@ table.t td .rate{width:calc(100% - 52px)}
 .chip.on button{border:0;background:var(--s2);color:var(--hi);width:22px;height:22px;border-radius:50%;cursor:pointer;font-size:14px;line-height:1}
 #vhours svg{height:130px}
 .c-update{fill:#2bb5c8}.legend i.c-update{background:#2bb5c8}
+/* Usage stats, failure report details and the support inbox */
+.chead > .sechead{margin:28px 0 4px}
+label.check.small{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--mid)}
+.fnote{margin-top:6px;font-size:13px;color:var(--hi);font-style:italic;white-space:pre-wrap}
+tr.fresh td{background:color-mix(in srgb,var(--signal) 6%,transparent)}
+tr.fdetail td{background:var(--s1)}
+dl.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:4px 0;font-size:13px}
+dl.kv dt{color:var(--low)}
+dl.kv dd{margin:0;color:var(--hi);word-break:break-all;white-space:pre-wrap}
+pre.log{max-height:260px;overflow:auto;background:var(--s2);border-radius:8px;padding:10px;font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-all;margin:0}
+.card.msg{margin-bottom:12px}
+.card.msg.fresh{border-color:var(--signal)}
+.msgtext{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:21px;color:var(--hi);margin:10px 0}
+.card.msg textarea{width:100%;resize:vertical;min-height:40px;font:inherit;font-size:13px}

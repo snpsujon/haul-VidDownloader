@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.haul.HaulApp
+import app.haul.download.UsageStats
 import app.haul.data.AppSettings
 import app.haul.data.AudioFormat
 import app.haul.data.Channel
@@ -112,6 +113,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setSponsorBlock(m: SponsorBlockMode) = viewModelScope.launch { repo.setSponsorBlock(m) }
     fun setSplitChapters(on: Boolean) = viewModelScope.launch { repo.setSplitChapters(on) }
     fun setFailureReports(on: Boolean) = viewModelScope.launch { repo.setFailureReports(on) }
+    fun setUsageStats(on: Boolean) = viewModelScope.launch {
+        repo.setUsageStats(on)
+        val ctx = getApplication<Application>()
+        if (on) UsageStats.ping(ctx, force = true) else UsageStats.forget(ctx)
+    }
+    val installId: String by lazy { UsageStats.installId(getApplication<Application>()) }
 
     // Accounts -----------------------------------------------------------------------------------
 

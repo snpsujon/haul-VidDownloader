@@ -9,7 +9,7 @@
   const MIN_H = 112;
   const FAB = 38;
   // Links that point at one post or video, used to tell feed videos apart.
-  const PERMALINK = /\/(videos?|reels?|watch|status|p|shorts|tv|clips?)\/|[?&]v=/i;
+  const PERMALINK = /\/(videos?|reels?|watch|status|p|posts?|shorts|tv|clips?)\/|[?&]v=/i;
 
   let settings = { ...DEFAULTS };
   let host, root, fab, ring, panel;
@@ -83,24 +83,169 @@
   }
 
   // The link to save for this video. In feeds (Facebook, Instagram, X…) the page URL is the feed,
-  // so look for the post's own link near the video.
+  // so look for the post's own link near the video. Returns null when a feed post's link can't be
+  // found (the caller then tries resolveLink, which can make Facebook fill in its hidden links).
   function linkFor(v) {
     if (window.top !== window) return location.href;
     // YouTube's main and Shorts players hold links to other videos (end screens), so use the page itself.
     if (v.closest('#movie_player, #shorts-player, ytd-player')) return location.href;
-    if (document.querySelectorAll('video').length > 1) {
-      let el = v.parentElement;
-      for (let depth = 0; el && el !== document.body && depth < 12; depth++, el = el.parentElement) {
-        for (const a of el.querySelectorAll('a[href]')) {
-          try {
-            const u = new URL(a.href, location.href);
-            if (!/^https?:$/.test(u.protocol) || !sameSite(u.hostname)) continue;
-            if (PERMALINK.test(u.pathname + u.search) && u.href !== location.href) return u.href;
-          } catch {}
-        }
+    const feedSite = FEED_HOSTS.test(location.hostname);
+    const onPost = linkScore(location.href) > 0;
+    const single = document.querySelectorAll('video').length < 2;
+    // One video on a post's own page (or any page of an ordinary site): the page is the link.
+    if (single && onPost) return feedSite ? cleanLink(location.href) : location.href;
+    if (single && !feedSite) return location.href;
+    const found = findPostLink(v);
+    if (found) return found;
+    if (resolved.has(v)) return resolved.get(v);
+    if (onPost) return cleanLink(location.href);
+    if (!feedSite) return location.href;
+    const src = v.currentSrc || v.src || '';
+    if (/^https:/i.test(src)) return src; // a plain video file: last resort
+    return null;
+  }
+
+  // Facebook fills in a post's date link only when the pointer reaches it. Point at the likely
+  // links of this post for a moment, then look again.
+  const resolved = new WeakMap(); // video -> link found this way
+  async function resolveLink(v) {
+    if (!v) return null;
+    const now = linkFor(v);
+    if (now) return now;
+    const box = postBox(v) || v.parentElement;
+    const hidden = [...(box?.querySelectorAll('a, [role="link"]') || [])].filter((a) => {
+      const h = a.getAttribute('href');
+      return h == null || h === '' || h === '#' || /^https?:\/\/[^/]+\/?#?$/.test(h);
+    }).slice(0, 12);
+    for (const a of hidden) {
+      for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove']) {
+        a.dispatchEvent(new MouseEvent(type, { bubbles: type !== 'mouseenter' && type !== 'pointerenter', cancelable: true, view: window }));
       }
+      try { a.focus({ preventScroll: true }); } catch {}
     }
-    return location.href;
+    await new Promise((r) => setTimeout(r, 300));
+    for (const a of hidden) {
+      a.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, view: window }));
+      a.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false, view: window }));
+      try { a.blur(); } catch {}
+    }
+    const link = findPostLink(v);
+    if (link) resolved.set(v, link);
+    return link || linkFor(v);
+  }
+
+  const FEED_HOSTS = /(^|\.)(facebook\.com|fb\.watch|instagram\.com|x\.com|twitter\.com|tiktok\.com|threads\.net|threads\.com|linkedin\.com)$/i;
+  const POST_BOX = '[role="article"], [aria-posinset], [data-pagelet^="FeedUnit"], article, [data-virtualized="false"]';
+
+  function postBox(v) {
+    let box = v.closest(POST_BOX);
+    // Facebook nests articles (comments); the post is the outermost one that holds only this video.
+    while (box) {
+      const up = box.parentElement?.closest(POST_BOX);
+      if (!up || up.querySelectorAll('video').length > 1) break;
+      box = up;
+    }
+    return box;
+  }
+
+  function findPostLink(v) {
+    // Facebook's player marks its box with the video's id (data-video-id), even when the post
+    // shows no link to the video at all (reels and videos in the feed).
+    if (/(^|\.)facebook\.com$/i.test(location.hostname)) {
+      const id = v.closest('[data-video-id]')?.getAttribute('data-video-id');
+      if (id && /^\d{5,25}$/.test(id)) return 'https://www.facebook.com/watch/?v=' + id;
+    }
+    const box = postBox(v);
+    if (box) return bestLink(box, v);
+    let el = v.parentElement;
+    for (let depth = 0; el && el !== document.body && depth < 15; depth++, el = el.parentElement) {
+      if (el.querySelectorAll('video').length > 1) break; // reached the next post
+      const link = bestLink(el, v);
+      if (link) return link;
+    }
+    return null;
+  }
+
+  function bestLink(box, v) {
+    let best = null;
+    let bestScore = 0;
+    for (const a of box.querySelectorAll('a[href]')) {
+      let u;
+      try { u = new URL(a.href, location.href); } catch { continue; }
+      if (!/^https?:$/.test(u.protocol) || !sameSite(u.hostname)) continue;
+      let s = linkScore(u.href);
+      if (!s) continue;
+      if (a.contains(v) || a.querySelector('video')) s += 30;
+      if (a.querySelector('time') || TIME_TEXT.test(a.getAttribute('aria-label') || '') || TIME_TEXT.test((a.textContent || '').trim())) s += 20;
+      const clean = cleanLink(u.href);
+      if (clean === cleanLink(location.href) && !FEED_HOSTS.test(location.hostname)) continue;
+      if (s > bestScore) { best = clean; bestScore = s; } // ties: the first one wins
+    }
+    return best;
+  }
+
+  // Short dates the sites show on posts: "3h", "2 d", "5 hrs ago", "Yesterday at 9:15", "March 3".
+  const TIME_TEXT = /^\s*\d+\s?(s|m|h|d|w|y|mo|min|mins|hr|hrs|sec)\b|\bago\b|yesterday|just now|\b\d{1,2}:\d{2}\b|^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}/i;
+
+  // How sure a link is to be one post's own page (0: not one). Video links beat post links.
+  function linkScore(href) {
+    let u;
+    try { u = new URL(href); } catch { return 0; }
+    const h = u.hostname.replace(/^(www|m|web|mobile|mbasic)\./, '');
+    const p = u.pathname;
+    const q = u.searchParams;
+    if (/(^|\.)facebook\.com$/.test(h) || h === 'fb.watch') {
+      if (h === 'fb.watch' && p.length > 2) return 100;
+      if (/\/(photo|photos|stories|hashtag|events|marketplace|messages|notifications|friends)(\/|\.php|$)/.test(p)) return 0;
+      if (/\/videos\/(?:[^/]+\/)?\d+/.test(p) || /^\/reels?\/\d+/.test(p)) return 100;
+      if (/^\/watch\/(live\/)?$/.test(p) && q.get('v')) return 100;
+      if (/^\/share\/(v|r)\//.test(p)) return 90;
+      if (/^\/share\/p\//.test(p)) return 60;
+      if (/\/posts\/[^/]+/.test(p) || /\/permalink\/\d+/.test(p)) return 60;
+      if (/^\/(permalink|story)\.php$/.test(p) && q.get('story_fbid')) return 60;
+      if (/pfbid\w+/.test(p)) return 55;
+      return 0;
+    }
+    if (/(^|\.)instagram\.com$/.test(h)) {
+      if (/^\/(?:[^/]+\/)?(reels?|tv)\/[\w-]+/.test(p)) return 100;
+      if (/^\/(?:[^/]+\/)?p\/[\w-]+/.test(p)) return 80;
+      return 0;
+    }
+    if (/(^|\.)(x|twitter)\.com$/.test(h)) {
+      if (/^\/[^/]+\/status\/\d+(\/video\/\d+)?\/?$/.test(p)) return /\/video\//.test(p) ? 90 : 80;
+      return 0;
+    }
+    if (/(^|\.)tiktok\.com$/.test(h)) return /^\/@[^/]+\/video\/\d+/.test(p) ? 100 : 0;
+    if (/(^|\.)threads\.(net|com)$/.test(h)) return /^\/@[^/]+\/post\/[\w-]+/.test(p) ? 80 : 0;
+    if (/(^|\.)linkedin\.com$/.test(h)) return /^\/(feed\/update\/urn|posts\/)/.test(p) ? 80 : 0;
+    return PERMALINK.test(p + u.search) ? 50 : 0;
+  }
+
+  // Drops tracking bits so one post always gets the same link.
+  function cleanLink(href) {
+    let u;
+    try { u = new URL(href); } catch { return href; }
+    u.hash = '';
+    const h = u.hostname;
+    if (/(^|\.)facebook\.com$/.test(h)) {
+      const keep = ['v', 'story_fbid', 'id', 'fbid'];
+      for (const k of [...u.searchParams.keys()]) if (!keep.includes(k)) u.searchParams.delete(k);
+    } else if (/(^|\.)(x|twitter)\.com$/.test(h)) {
+      u.pathname = u.pathname.replace(/^(\/[^/]+\/status\/\d+).*$/, '$1');
+      u.search = '';
+    } else if (/(^|\.)(instagram|tiktok|threads|linkedin)\.(com|net)$/.test(h)) {
+      u.search = '';
+    }
+    return u.href;
+  }
+
+  // Shown instead of downloading the feed page itself.
+  const NO_LINK = "Haul couldn't find this post's link. Open the post (click its date), then try again.";
+
+  function renderNoLink() {
+    panel.replaceChildren(head('Haul'));
+    panel.append(el('p', 'hint', NO_LINK));
+    requestAnimationFrame(place);
   }
 
   function sameSite(h) {
@@ -116,7 +261,8 @@
     host.hidden = false;
     fab.classList.add('show');
     place();
-    loadFormats(linkFor(v)); // feeds: each post's video is checked when you point at it
+    const link = linkFor(v); // feeds: each post's video is checked when you point at it
+    if (link) loadFormats(link);
   }
 
   function keep() {
@@ -249,6 +395,16 @@
 
     // Only the qualities this video has, with sizes, once the helper has checked it.
     const url = linkFor(pinned);
+    if (!url) {
+      // A feed post whose link isn't on the page yet: try to bring it out, then draw again.
+      const v = pinned;
+      panel.append(el('p', 'hint', 'Finding this post…'));
+      resolveLink(v).then((link) => {
+        if (pinned !== v) return;
+        if (link) renderMenu(); else renderNoLink();
+      });
+      return;
+    }
     loadFormats(url);
     const f = formats.get(url);
     let vSub, vChips;
@@ -284,7 +440,7 @@
     const clip = el('button', 'mini', 'Save a clip');
     clip.onclick = renderClip;
     extra.append(clip);
-    if (window.top === window && isPlaylistUrl(linkFor(pinned))) {
+    if (window.top === window && isPlaylistUrl(url)) {
       const list = el('button', 'mini', 'Whole playlist');
       list.onclick = renderPlaylist;
       extra.append(list);
@@ -365,13 +521,15 @@
       });
       if (!v) return;
       checked = location.href;
-      loadFormats(linkFor(v));
+      const link = linkFor(v);
+      if (link) loadFormats(link);
     }, 1500);
   }
   if (window.top === window) watchPage();
 
-  function renderQr() {
-    const url = linkFor(pinned);
+  async function renderQr() {
+    const url = await resolveLink(pinned);
+    if (!url) return renderNoLink();
     panel.replaceChildren(head('Send to phone', true));
     const box = el('div', 'qr');
     const canvas = el('canvas');
@@ -456,7 +614,8 @@
   }
 
   async function sendPhone() {
-    const url = linkFor(pinned);
+    const url = await resolveLink(pinned);
+    if (!url) return renderNoLink();
     const r = await send({ cmd: 'phoneSend', url, title: document.title, mode: 'video' });
     if (!r) return;
     if (r.ok) return showStatus({ state: 'done', title: 'Sent to ' + r.device, phone: true });
@@ -465,7 +624,8 @@
   }
 
   async function download(mode, opts = {}) {
-    const url = linkFor(pinned);
+    const url = await resolveLink(pinned);
+    if (!url) return showStatus({ state: 'error', error: NO_LINK, title: document.title });
     const r = await send({ cmd: 'download', url, mode, title: document.title, opts });
     if (!r) return;
     if (!r.ok) {

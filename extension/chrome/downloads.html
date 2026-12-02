@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Downloads · Haul</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body class="shell">
+<div class="shell-grid">
+  <aside class="side">
+    <a class="brand" href="downloads.html"><img src="icons/icon48.png" alt=""> Haul</a>
+    <nav aria-label="Haul pages">
+      <a href="downloads.html" data-page="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Downloads<span class="count" id="sideActive" hidden></span></a>
+      <a href="options.html" data-page="options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
+    </nav>
+    <div class="foot">
+      <a id="sideHelp" target="_blank" rel="noopener">Help and support</a>
+      <a id="sidePrivacy" target="_blank" rel="noopener">Privacy</a>
+      <span class="muted" id="sideVersion"></span>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="phead">
+      <div><h1>Downloads</h1><p id="summary">Everything Haul is saving on this PC, and what it saved recently.</p></div>
+      <div class="acts">
+        <button id="openFolder" class="btn small">Open downloads folder</button>
+      </div>
+    </div>
+    <div class="bar-top">
+      <input id="q" type="text" placeholder="Search names and sites" spellcheck="false" aria-label="Search downloads">
+      <div class="seg" role="tablist" aria-label="Show">
+        <button data-f="all" aria-selected="true">All <span class="n" id="n-all"></span></button>
+        <button data-f="active" aria-selected="false">Active <span class="n" id="n-active"></span></button>
+        <button data-f="paused" aria-selected="false">Paused <span class="n" id="n-paused"></span></button>
+        <button data-f="done" aria-selected="false">Done <span class="n" id="n-done"></span></button>
+        <button data-f="failed" aria-selected="false">Failed <span class="n" id="n-failed"></span></button>
+      </div>
+    </div>
+    <div class="bar-top tools">
+      <button id="pauseAll" class="btn small">Pause all</button>
+      <button id="resumeAll" class="btn small">Resume all</button>
+      <button id="clearDone" class="btn small">Clear finished and history</button>
+      <span class="small muted right">Finished downloads stay here as your history.</span>
+    </div>
+    <div class="table" role="table" aria-label="Downloads">
+      <div class="thead" role="row">
+        <span role="columnheader">Name</span>
+        <span role="columnheader" class="c-size">Size</span>
+        <span role="columnheader">Progress</span>
+        <span role="columnheader">Status</span>
+        <span role="columnheader" class="r"><span class="muted" style="text-transform:none;letter-spacing:0">Actions</span></span>
+      </div>
+      <div id="rows" class="table"></div>
+    </div>
+    <p id="empty" class="empty" hidden>No downloads yet.</p>
+  </main>
+</div>
+  <script src="common.js"></script>
+  <script src="shell.js"></script>
+  <script src="downloads.js"></script>
+</body>
+</html>

@@ -70,6 +70,7 @@ import kotlinx.coroutines.delay
 fun QueueScreen(vm: QueueViewModel, snack: SnackState, onOpenItem: (DownloadEntity) -> Unit, onGrab: () -> Unit) {
     val c = Haul.colors
     val s by vm.sections.collectAsState()
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 12.dp),
@@ -124,6 +125,8 @@ fun QueueScreen(vm: QueueViewModel, snack: SnackState, onOpenItem: (DownloadEnti
                 }
             }
         }
+    }
+    ReportDialog(vm, snack)
     }
 }
 
@@ -289,6 +292,17 @@ private fun FailedCard(item: DownloadEntity, vm: QueueViewModel, snack: SnackSta
                     if (open) vm.collapsedDetails.add(item.id) else vm.collapsedDetails.remove(item.id)
                 }
             }
+            val sent = item.id in vm.reported
+            HButton(
+                if (sent) "Report sent" else "Send report",
+                { vm.reporting = item },
+                Modifier.fillMaxWidth(),
+                kind = ButtonKind.Ghost,
+                height = 44.dp,
+                textColor = c.textHi,
+                border = c.errLine,
+                enabled = !sent,
+            )
             TextAction("Remove from queue", { vm.cancel(item.id) }, color = c.errBody, height = 36.dp)
         }
     }

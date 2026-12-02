@@ -12,16 +12,27 @@ async function init() {
   page = { url: tab?.url || '', title: tab?.title || '', tabId: tab?.id };
 
   $('settings').onclick = (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); };
-  $('history').onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: 'history.html' }); };
+  $('allDownloads').onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: 'downloads.html' }); };
+
+  // The paste box and the downloads list work on any tab.
+  $('paste').onsubmit = pasteDownload;
+  $('openFolder').onclick = () => chrome.runtime.sendMessage({ cmd: 'openFolder', folder: settings.folder });
+  $('clear').onclick = () => chrome.runtime.sendMessage({ cmd: 'clearFinished' });
+  renderJobs();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'session' && changes.jobs) renderJobs(changes.jobs.newValue);
+  });
 
   if (!isWebUrl(page.url)) {
     $('pageTitle').textContent = 'Nothing to save here';
-    $('main').hidden = true;
+    $('pageTools').hidden = true;
     $('noPage').hidden = false;
     return;
   }
   $('pageTitle').textContent = page.title || page.url;
   $('pageHost').textContent = hostOf(page.url);
+  $('grabLinks').hidden = false;
+  $('grabLinks').onclick = grabLinks;
 
   document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
   showTab(settings.tab);
@@ -66,10 +77,6 @@ async function init() {
   $('toNow').onclick = async () => { const t = await videoTime(); if (t != null) $('clipTo').value = fmtTime(t); };
   $('setup').onclick = () => chrome.tabs.create({ url: 'options.html#desktop' });
   $('getHelper').onclick = () => chrome.tabs.create({ url: HELPER_DOWNLOAD_URL });
-  $('openFolder').onclick = () => chrome.runtime.sendMessage({ cmd: 'openFolder', folder: settings.folder });
-  $('clear').onclick = () => chrome.runtime.sendMessage({ cmd: 'clearFinished' });
-
-  renderJobs();
 
   if (settings.appPromo) {
     $('appPromo').hidden = false;
@@ -85,9 +92,6 @@ async function init() {
     $('tip').hidden = false;
     $('tipOn').onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: settings.inpageButton ? 'options.html#welcome' : 'options.html#inpage' }); };
   }
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'session' && changes.jobs) renderJobs(changes.jobs.newValue);
-  });
 }
 
 function showTab(name) {
@@ -123,6 +127,36 @@ async function checkHelper() {
   }
   $('pcReady').hidden = false;
   loadFormats();
+  loadFound();
+  checkHelperUpdate();
+}
+
+// ---- "Helper update available" ----
+
+async function checkHelperUpdate() {
+  const u = await chrome.runtime.sendMessage({ cmd: 'helperUpdateCheck' });
+  if (!u?.ok || !u.available) return;
+  $('helperUpdateText').textContent = `Helper ${u.latest} is available`;
+  $('helperUpdate').hidden = false;
+  $('helperUpdateBtn').onclick = async () => {
+    if (!u.canSelfUpdate) {
+      // Helpers older than 0.8.0 can't update themselves: get the new one once by hand.
+      chrome.tabs.create({ url: u.downloadUrl });
+      return;
+    }
+    $('helperUpdateBtn').disabled = true;
+    $('helperUpdateBtn').textContent = 'Updating…';
+    $('helperUpdateText').textContent = `Downloading helper ${u.latest}…`;
+    const r = await chrome.runtime.sendMessage({ cmd: 'helperUpdate' });
+    $('helperUpdateBtn').hidden = true;
+    if (r?.ok) {
+      $('helperUpdateText').textContent = r.updated ? `Updated to helper ${r.version}` : 'The helper is up to date';
+      $('helperUpdate').classList.add('done');
+    } else {
+      $('helperUpdateText').textContent = r?.error || 'The update failed. Try again later.';
+      $('helperUpdate').classList.add('failed');
+    }
+  };
 }
 
 // ---- The qualities this video really has, with sizes (the helper asks yt-dlp) ----
@@ -182,7 +216,7 @@ async function download() {
     if (to != null) opts.end = to;
   }
   $('download').disabled = true;
-  const r = await chrome.runtime.sendMessage({ cmd: 'download', url: page.url, mode: settings.mode, title: page.title, opts });
+  const r = await chrome.runtime.sendMessage({ cmd: 'download', url: page.url, mode: settings.mode, title: page.title, opts, tabId: page.tabId });
   $('download').disabled = false;
   if (!r.ok) {
     if (r.error === 'missing' || r.error === 'notready') {
@@ -256,6 +290,7 @@ async function renderJobs(jobs) {
     const li = document.createElement('li');
     li.className = j.state;
     const active = ['queued', 'running', 'processing'].includes(j.state);
+    const direct = j.engine === 'fetch';
 
     const top = document.createElement('div');
     top.className = 'top';
@@ -267,7 +302,7 @@ async function renderJobs(jobs) {
     kind.className = 'kind';
     kind.textContent = jobKind(j);
     top.append(name, kind);
-    if (active) {
+    if (active || j.state === 'paused' || j.state === 'scheduled') {
       const x = document.createElement('button');
       x.className = 'x';
       x.textContent = '×';
@@ -291,6 +326,16 @@ async function renderJobs(jobs) {
     const text = document.createElement('span');
     text.textContent = jobLine(j);
     line.append(text);
+    if (direct && (j.state === 'running' || j.state === 'queued')) {
+      line.append(linkButton('Pause', () => chrome.runtime.sendMessage({ cmd: 'pause', id: j.id })));
+    } else if (direct && (j.state === 'paused' || (j.state === 'error' && j.fetch))) {
+      line.append(linkButton(j.state === 'error' ? 'Try again' : 'Resume', () => chrome.runtime.sendMessage({ cmd: 'resume', id: j.id })));
+    } else if (j.state === 'scheduled') {
+      line.append(linkButton('Start now', () => chrome.runtime.sendMessage({ cmd: 'startNow', id: j.id })));
+    }
+    if (j.state === 'error') {
+      line.append(linkButton('Send report', () => chrome.tabs.create({ url: 'report.html?id=' + encodeURIComponent(j.id) })));
+    }
     if (j.state === 'done' && j.file) {
       const show = document.createElement('button');
       show.className = 'link';
@@ -308,4 +353,130 @@ function flash(btn, text) {
   const old = btn.textContent;
   btn.textContent = text;
   setTimeout(() => (btn.textContent = old), 1200);
+}
+
+function linkButton(label, onclick) {
+  const b = document.createElement('button');
+  b.className = 'link';
+  b.textContent = label;
+  b.onclick = onclick;
+  return b;
+}
+
+// ---- Grab all links on this page (opens links.html) ----
+
+// Runs inside the page: its links, plus media files the page embeds. Must not use anything outside itself.
+function collectLinks() {
+  const out = [];
+  const add = (url, text, extra) => { if (url && !/^(blob|data|javascript|mailto|tel):/i.test(url)) out.push({ url, text: text || '', ...extra }); };
+  for (const a of document.querySelectorAll('a[href]')) add(a.href, a.textContent.replace(/\s+/g, ' ').trim() || a.title || a.getAttribute('aria-label') || '');
+  for (const m of document.querySelectorAll('video, audio')) {
+    const kind = m.tagName === 'AUDIO' ? 'audio' : 'video';
+    add(m.currentSrc || m.src, document.title, { media: kind });
+    for (const s of m.querySelectorAll('source[src]')) add(s.src, document.title, { media: kind });
+  }
+  for (const img of document.querySelectorAll('img[src]')) {
+    if (img.naturalWidth >= 400 && img.naturalHeight >= 300) add(img.currentSrc || img.src, img.alt, { big: true });
+  }
+  return out.slice(0, 3000);
+}
+
+async function grabLinks() {
+  const b = $('grabLinks');
+  b.disabled = true;
+  b.lastChild.textContent = ' Looking…';
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({ target: { tabId: page.tabId, allFrames: true }, func: collectLinks });
+  } catch {
+    try { results = await chrome.scripting.executeScript({ target: { tabId: page.tabId }, func: collectLinks }); } catch {}
+  }
+  if (!results) {
+    b.disabled = false;
+    b.lastChild.textContent = " Can't read page";
+    return;
+  }
+  const links = results.flatMap((r) => r.result || []);
+  await chrome.storage.session.set({ ['grab:' + page.tabId]: { pageUrl: page.url, title: page.title, links, at: Date.now() } });
+  chrome.tabs.create({ url: 'links.html?tab=' + page.tabId });
+  window.close();
+}
+
+// ---- Paste any link ----
+
+async function pasteDownload(e) {
+  e.preventDefault();
+  const url = $('pasteUrl').value.trim();
+  const msg = $('pasteMsg');
+  if (!url) return;
+  $('pasteGo').disabled = true;
+  const r = await chrome.runtime.sendMessage({ cmd: 'smartDownload', url });
+  $('pasteGo').disabled = false;
+  msg.hidden = false;
+  msg.classList.toggle('bad', !r?.ok);
+  if (r?.ok) {
+    msg.textContent = 'Added to your downloads.';
+    $('pasteUrl').value = '';
+    setTimeout(() => { msg.hidden = true; }, 2500);
+  } else if (r?.error === 'missing' || r?.error === 'notready') {
+    msg.textContent = 'Set up the Haul PC helper first (Settings, Download on this PC).';
+  } else {
+    msg.textContent = r?.error || "Couldn't start that download.";
+  }
+}
+
+// ---- Streams the page played (backup for links yt-dlp can't read) ----
+
+const FOUND_LABEL = { hls: 'Video stream', dash: 'Video with sound', video: 'Video only (no sound)', audio: 'Sound only' };
+const FOUND_NOTE = { hls: 'All qualities', dash: 'What is playing', video: '', audio: '' };
+let foundOpen = false;
+
+async function loadFound() {
+  const r = await chrome.runtime.sendMessage({ cmd: 'streams', tabId: page.tabId });
+  if (!r?.ok) return;
+  // One row per kind and size: the same video often shows up several times.
+  const seen = new Set();
+  const offers = r.offers.filter((o) => {
+    const key = o.kind + ':' + (o.size || o.url);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 8);
+  $('found').hidden = !offers.length && !r.drm;
+  $('foundDrm').hidden = !r.drm;
+  $('foundCount').textContent = offers.length ? String(offers.length) : '';
+  const shown = foundOpen ? offers : offers.slice(0, 1);
+  $('foundMore').hidden = offers.length < 2;
+  $('foundMore').textContent = foundOpen ? 'Show less' : `Show ${offers.length - 1} more`;
+  $('foundMore').onclick = () => { foundOpen = !foundOpen; loadFound(); };
+  $('foundList').replaceChildren(...shown.map((o, i) => {
+    const li = document.createElement('li');
+    const what = document.createElement('div');
+    what.className = 'what';
+    const b = document.createElement('b');
+    b.textContent = FOUND_LABEL[o.kind] || 'Media';
+    const sub = document.createElement('span');
+    if (i === 0) {
+      const best = document.createElement('span');
+      best.className = 'best';
+      best.style.display = 'inline';
+      best.textContent = 'Best · ';
+      sub.append(best);
+    }
+    sub.append([FOUND_NOTE[o.kind], fmtSize(o.size)].filter(Boolean).join(' · ') || 'Size unknown');
+    what.append(b, sub);
+    what.title = o.url;
+    const go = document.createElement('button');
+    go.className = 'btn small' + (i === 0 ? ' primary' : '');
+    go.textContent = 'Save';
+    go.onclick = async () => {
+      go.disabled = true;
+      const res = await chrome.runtime.sendMessage({ cmd: 'fetchStream', tabId: page.tabId, offer: o.id, title: page.title, pageUrl: page.url });
+      go.disabled = false;
+      if (!res?.ok) showError(res?.error || "Couldn't start that download.");
+      else go.textContent = 'Added';
+    };
+    li.append(what, go);
+    return li;
+  }));
 }

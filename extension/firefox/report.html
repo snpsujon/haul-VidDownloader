@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Send a report · Haul</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="pages.css">
+  <style>
+    .wrap { max-width: 620px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; font-size: 13px; overflow-wrap: anywhere; }
+    .card .err { color: var(--bad, #ff8a80); white-space: pre-wrap; margin-top: 6px; }
+    label { display: block; font-weight: 600; margin: 14px 0 6px; }
+    textarea, input[type=email] { width: 100%; box-sizing: border-box; }
+    textarea { min-height: 110px; resize: vertical; }
+    .actions { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
+    #status { font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1><img src="icons/icon48.png" width="32" height="32" alt=""> Send a report</h1>
+    <p class="muted">Tell us about this failed download so we can fix it. We get the link, the error, your settings for it, and the Haul, helper, yt-dlp and browser versions. Nothing else from your browser is sent.</p>
+    <div class="card" id="job"></div>
+    <form id="form">
+      <label for="note">What happened? <span class="muted">(optional)</span></label>
+      <textarea id="note" maxlength="1000" placeholder="For example: it worked yesterday, or only this video fails"></textarea>
+      <label for="email">Email for a reply <span class="muted">(optional)</span></label>
+      <input id="email" type="email" maxlength="200" autocomplete="email">
+      <div class="actions">
+        <button class="btn primary" type="submit" id="send">Send report</button>
+        <span id="status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+    <p class="small muted">See the <a id="privacy" target="_blank" rel="noopener">privacy policy</a>, or <a id="support" target="_blank" rel="noopener">ask for help on the website</a>.</p>
+  </div>
+  <script src="common.js"></script>
+  <script src="report.js"></script>
+</body>
+</html>

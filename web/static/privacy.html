@@ -19,14 +19,14 @@
   </div>
   <article class="doc">
   <h1>Privacy policy</h1>
-  <p class="updated">Last updated December 2, 2026</p>
+  <p class="updated">Last updated December 2, 2026 (usage stats, failure reports and support requests)</p>
 
   <p>Haul is a tool for saving video and audio from links. This policy covers this website, the Haul browser extension, the Haul PC helper and the Haul Android app. We keep as little as we can, and we never sell data or use it for ads.</p>
 
   <h2>What we don't do</h2>
   <ul>
     <li>No accounts. You don't sign up or give us your name.</li>
-    <li>No ads, ad trackers or third-party analytics. We count visits ourselves, without cookies (see below).</li>
+    <li>No ads, ad trackers or third-party analytics. We count visits ourselves, without cookies, and the app and extension send us anonymous usage counts that you can turn off (see below).</li>
     <li>No selling or sharing of data with advertisers or data brokers.</li>
   </ul>
 
@@ -59,8 +59,20 @@
     <li>If you pair it with the extension, it collects sent links from this server as described above.</li>
   </ul>
 
-  <h2>Failure reports (optional)</h2>
-  <p>The Android app and the browser extension can send a report when a download fails, so we can see which sites stopped working. It's off until you turn on "Send failure reports" in the app's or extension's settings. A report holds the link that failed, the error message, the download's settings (like quality or file type), the Haul, helper and yt-dlp versions, your browser or Android version and phone model, and your IP address and country. Reports are kept for 30 days and are only used to fix downloads.</p>
+  <h2>Anonymous usage stats (on unless you turn it off)</h2>
+  <p>So we know how many people use Haul, on what, and which sites fail most, the Android app and the browser extension send a small usage ping when they're opened, at most every few hours. You can turn it off any time with "Send anonymous usage stats" in the app's or extension's settings; nothing is sent while it's off.</p>
+  <ul>
+    <li><b>What's sent:</b> a random install ID that the app or extension makes for itself (not your phone's or browser's ID, and not linked to you), the Haul version, your Android or computer system version, phone maker and model (app only), CPU type, browser and its version (extension only), the PC helper's version if installed, your language, and how many downloads were made since the last ping, counted by site name (like youtube.com), video or audio, quality and whether they worked.</li>
+    <li><b>What's never sent:</b> links, video titles, file names, your accounts or sign-ins, contacts, files, or your exact location.</li>
+    <li><b>On our server:</b> we keep a one-way hash of the install ID, never the ID itself. Your country is looked up from the address the ping comes from (as above), then only the two-letter country code is kept; the IP address is not stored with usage stats. Stats from an install that hasn't been seen for 400 days are deleted.</li>
+    <li>We use these numbers only to see how many installs are active each day, week and month, which versions and devices to support, and which sites need fixing. They're never sold or shared.</li>
+  </ul>
+
+  <h2>Failure reports</h2>
+  <p>When a download fails, you can tap <b>Send report</b> in the app or extension to tell us about it, and add a note and, if you want an answer, your email address. You can also turn on "Send failure reports" in settings to send a report on its own each time a download fails (off unless you turn it on). A report holds the link that failed, the error message (and, when you tap Send report, the end of the error log), the download's settings (like quality or file type), the Haul, helper and yt-dlp versions, your browser or Android version and phone model, your IP address and country, and your note and email if you added them. Reports are kept for 30 days, or 90 days for reports you send yourself, and are only used to fix downloads and to reply to you.</p>
+
+  <h2>Support requests</h2>
+  <p>The <a href="support">Support page</a> lets you send us a message. Your name and email are optional; we only use your email to reply. We keep the message, its category, any link you add, your country, and a code made from your IP address that we use only to stop spam (not the address itself). Messages are deleted within a year after they're handled, or sooner if you ask.</p>
 
   <h2>SponsorBlock</h2>
   <p>If you choose to cut out or mark sponsor segments, the app, helper or server asks the SponsorBlock service (sponsor.ajay.app) for the segments of that YouTube video. SponsorBlock gets a short prefix of the video's ID, not who you are.</p>
@@ -75,14 +87,14 @@
   <p>Haul isn't aimed at children under 13, and we don't knowingly collect their data.</p>
 
   <h2>Your choices</h2>
-  <p>You can clear your browser's site data, remove the extension, uninstall the helper or app, and unpair send to phone at any time. To ask about or remove request-log entries tied to your IP address, use <a class="contact" href="contact">the contact page</a>.</p>
+  <p>You can clear your browser's site data, remove the extension, uninstall the helper or app, and unpair send to phone at any time. To ask about or remove request-log entries tied to your IP address, use <a class="contact" href="contact">the contact page</a> or the <a href="support">Support page</a>. To stop usage stats, turn off "Send anonymous usage stats"; to have an install's stats deleted, send us its install ID, shown under that setting.</p>
 
   <h2>Changes</h2>
   <p>If this policy changes, the new version is posted here with a new date.</p>
 
   </article>
   <footer>
-    <nav class="flinks"><a href="about">About</a><a href="helper">PC helper</a><a href="privacy">Privacy</a><a href="terms">Terms</a><a href="copyright">Copyright</a><a href="contact">Contact</a></nav>
+    <nav class="flinks"><a href="about">About</a><a href="helper">PC helper</a><a href="privacy">Privacy</a><a href="terms">Terms</a><a href="copyright">Copyright</a><a href="contact">Contact</a><a href="support">Support</a></nav>
     <p>Download only content you own, content in the public domain, or content you have permission to save.</p>
   </footer>
 </div>

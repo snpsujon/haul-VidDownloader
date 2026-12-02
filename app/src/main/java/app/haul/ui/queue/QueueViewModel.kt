@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.haul.HaulApp
+import app.haul.engine.Errors
+import app.haul.download.FailureReports
 import app.haul.data.DownloadEntity
 import app.haul.data.Status
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,6 +49,33 @@ class QueueViewModel(app: Application) : AndroidViewModel(app) {
     val collapsedDetails = mutableStateListOf<Long>()
     var updatingFor by mutableStateOf<Long?>(null)
         private set
+
+    /** The failed download whose "Send report" dialog is open. */
+    var reporting by mutableStateOf<DownloadEntity?>(null)
+    var reportSending by mutableStateOf(false)
+        private set
+    /** Downloads already reported from this screen, so the button says so. */
+    val reported = mutableStateListOf<Long>()
+
+    fun sendReport(item: DownloadEntity, note: String, email: String, onResult: (String) -> Unit) {
+        if (reportSending) return
+        reportSending = true
+        viewModelScope.launch {
+            val log = item.errorLog.orEmpty()
+            val ok = FailureReports.send(
+                item, Errors.technical(log, 1), runCatching { g.engine.version() }.getOrNull(),
+                manual = true, note = note, email = email, log = log.takeLast(8000),
+            )
+            reportSending = false
+            if (ok) {
+                reported.add(item.id)
+                reporting = null
+                onResult(if (email.isBlank()) "Report sent. Thanks, it helps us fix this site." else "Report sent. We'll reply to $email.")
+            } else {
+                onResult("Couldn't send the report. Check your connection and try again.")
+            }
+        }
+    }
 
     fun pause(id: Long) = g.queue.pause(id)
     fun resume(id: Long) = g.queue.resume(id)

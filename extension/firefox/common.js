@@ -29,6 +29,9 @@ const DEFAULTS = {
   sponsorBlock: 'off',  // 'off' | 'remove' (cut sponsor segments out) | 'mark' (as chapters)
   chapters: false,      // also save each chapter as its own file
   reports: false,       // send failure reports to the Haul website (opt-in)
+  catchDownloads: false, // hand every browser download to the helper's fast downloader (needs the downloads permission)
+  speedLimitKBps: 0,    // direct and yt-dlp downloads on this PC: KB/s for all of them together, 0 = no limit
+  schedule: { on: false, start: '02:00', end: '07:00' }, // only download between these times (local; may wrap midnight)
 };
 
 const MAX_HISTORY = 500;
@@ -126,7 +129,9 @@ function fmtTime(sec) {
 
 // Short label for what a job saves, like "Clip 1:20–2:05" or "Playlist".
 function jobKind(j) {
+  if (j.mode === 'file') return 'File';
   const what = j.mode === 'audio' ? 'Audio' : 'Video';
+  if (j.engine === 'fetch') return what + ' · Direct';
   if (j.playlist) return 'Playlist · ' + what;
   if (j.start != null || j.end != null) return `Clip ${fmtTime(j.start || 0)}–${j.end ? fmtTime(j.end) : 'end'} · ${what}`;
   return what;
@@ -174,19 +179,24 @@ function drawQr(canvas, text, px) {
 // One-line progress text for a download job.
 function jobLine(j) {
   switch (j.state) {
-    case 'queued': return 'Starting…';
+    case 'queued': return j.waiting ? 'Waiting for a free slot…' : 'Starting…';
+    case 'scheduled': return ['Waiting for ' + (j.waitUntil || 'the download hours'), j.size, j.percent != null ? Math.floor(j.percent) + '%' : ''].filter(Boolean).join(' · ');
+    case 'paused': return ['Paused', j.size, j.percent != null ? Math.floor(j.percent) + '%' : ''].filter(Boolean).join(' · ');
     case 'running': {
       const bits = [];
+      if (j.size) bits.push(j.size);
       if (j.playlist && j.item) bits.push(`${j.mode === 'audio' ? 'Track' : 'Video'} ${j.item}${j.count ? ' of ' + j.count : ''}`);
       if (j.percent != null) bits.push(Math.floor(j.percent) + '%');
       if (j.speed) bits.push(j.speed);
       if (j.eta) bits.push(j.eta + ' left');
       return bits.length ? bits.join(' · ') : 'Getting ready…';
     }
-    case 'processing': return j.mode === 'audio' ? 'Converting audio…' : 'Joining video and audio…';
+    case 'processing':
+      if (j.engine === 'fetch') return 'Finishing the file…';
+      return j.mode === 'audio' ? 'Converting audio…' : 'Joining video and audio…';
     case 'done':
       if (j.playlist) return `Saved ${j.saved || 0}${j.note ? ' · ' + j.note : ''}`;
-      return 'Saved';
+      return j.engine === 'fetch' && j.note ? 'Saved · ' + j.note : 'Saved';
     case 'cancelled': return 'Cancelled';
     case 'error': return j.error || 'Something went wrong';
     default: return '';

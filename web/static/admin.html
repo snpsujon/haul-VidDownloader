@@ -47,6 +47,7 @@
       <a href="#jobs" data-nav="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Downloads</span><span class="badge hidden" id="nav-jobs"></span></a>
       <a href="#log" data-nav="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Request log</span></a>
       <a href="#failures" data-nav="failures"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg><span>Failures</span><span class="badge bad hidden" id="nav-failures"></span></a>
+      <a href="#support" data-nav="support"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1z"/></svg><span>Support inbox</span><span class="badge hidden" id="nav-support"></span></a>
       <div class="navgroup">Publish</div>
       <a href="#app" data-nav="app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg><span>Android app</span></a>
       <a href="#notices" data-nav="notices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg><span>App notifications</span></a>
@@ -85,6 +86,50 @@
         <div class="seg small" role="radiogroup" aria-label="Days shown" id="srange"><button type="button" data-days="1">Today</button><button type="button" data-days="7">7 days</button><button type="button" data-days="30" aria-checked="true">30 days</button><button type="button" data-days="90">90 days</button><button type="button" data-days="365">12 months</button></div>
       </span></div>
     <div class="alert warn hidden" id="snote"></div>
+    <div class="chead"><h2 class="sechead">App and extension users</h2>
+      <div class="seg small" role="radiogroup" aria-label="Which installs" id="usource"><button type="button" data-src="" aria-checked="true">Both</button><button type="button" data-src="app">Android app</button><button type="button" data-src="extension">Extension</button></div></div>
+    <div class="tiles" id="utiles"></div>
+    <div class="cols2">
+      <div class="card">
+        <div class="chead"><div class="label">Active installs per day</div><span class="label" id="usum"></span></div>
+        <div id="uchart" class="chart"></div>
+        <div class="legend"><span><i class="c-visitors"></i>Active</span><span><i class="c-android"></i>New</span><span></span></div>
+      </div>
+      <div class="card">
+        <div class="chead"><div class="label">Downloads per day in the app and extension</div><span class="label" id="udsum"></span></div>
+        <div id="udchart" class="chart"></div>
+        <div class="legend"><span><i class="ok"></i>Worked</span><span><i class="bad"></i>Failed</span><span></span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="chead"><div class="label">Sites used in the app and extension</div><span class="label" id="usitecount"></span></div>
+      <div class="tablewrap"><table class="t" id="usites"><thead><tr><th>Site</th><th class="num">Downloads</th><th class="num">Failed</th><th style="width:34%">Failure rate</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div class="cols2">
+      <div class="card"><div class="label" style="margin-bottom:10px">Versions in use</div><div class="barlist" id="uversions"></div></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">Last opened</div><div class="barlist" id="ulast"></div></div>
+    </div>
+    <div class="cols2">
+      <div class="card"><div class="label" style="margin-bottom:10px">Android or computer system</div><div class="barlist" id="uos"></div></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">Phone models</div><div class="barlist" id="umodels"></div></div>
+    </div>
+    <div class="cols2">
+      <div class="card"><div class="label" style="margin-bottom:10px">CPU type</div><div class="barlist" id="ucpus"></div></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">Browsers (extension)</div><div class="barlist" id="ubrowsers"></div></div>
+    </div>
+    <div class="cols2">
+      <div class="card"><div class="label" style="margin-bottom:10px">Video or audio</div><div class="barlist" id="ukinds"></div></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">Quality picked</div><div class="barlist" id="uquality"></div></div>
+    </div>
+    <div class="cols2">
+      <div class="card" id="ucountrycard"><div class="label" style="margin-bottom:10px">Countries (active installs)</div><div class="barlist" id="ucountries"></div></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">About these numbers</div>
+        <p class="sub small" style="margin:0">Sent by the app and extension while "Send anonymous usage stats" is on (it's on unless the person turns it off). Each install makes a random ID for itself, not the phone's or browser's ID, and the server keeps only a hash of it. No links, titles, accounts or IP addresses are kept; the country is looked up from the address when the ping arrives. Active means the install was opened that day. Pings from installs not seen for 400 days are deleted.</p>
+        <div class="chips" id="uhelpers" style="margin-top:10px"></div>
+        <div class="cacts" style="margin-top:12px"><span class="label"></span><button class="abtn danger" id="clearusage" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete usage stats</button></div>
+      </div>
+    </div>
+
     <h2 class="sechead">Website visitors</h2>
     <div class="tiles" id="vtiles"></div>
     <div class="card">
@@ -164,7 +209,8 @@
       <section class="page hidden" data-page="failures">
         <header class="phead"><h1>Failures</h1><p class="sub">Failed downloads reported by the Android app and the browser extension, from people who turned on failure reports. Use it to spot a site that broke, then try Update yt-dlp or check the link yourself. Kept for 30 days.</p></header>
     <div class="chead" style="margin-bottom:12px"><span class="label" id="fsite"></span>
-      <div class="seg small" role="radiogroup" aria-label="Days shown" id="frange"><button type="button" data-days="1">24 hours</button><button type="button" data-days="7" aria-checked="true">7 days</button><button type="button" data-days="30">30 days</button></div></div>
+      <span class="cacts"><label class="check small"><input type="checkbox" id="fmanual"> Only reports people sent with a note or Send report</label>
+      <div class="seg small" role="radiogroup" aria-label="Days shown" id="frange"><button type="button" data-days="1">24 hours</button><button type="button" data-days="7" aria-checked="true">7 days</button><button type="button" data-days="30">30 days</button><button type="button" data-days="90">90 days</button></div></span></div>
     <div class="tiles" id="ftiles"></div>
     <div class="card">
       <div class="chead" style="margin-bottom:10px"><div class="label">Failing sites</div>
@@ -177,8 +223,17 @@
     </div>
     <div class="card">
       <div class="chead" style="margin-bottom:10px"><div class="label">Latest reports</div><span class="label" id="fcount"></span></div>
-      <div class="tablewrap"><table class="t" id="freports"><thead><tr><th>When</th><th>Link</th><th>From</th><th>Versions</th><th>Settings</th><th>Error</th></tr></thead><tbody></tbody></table></div>
+      <div class="tablewrap"><table class="t" id="freports"><thead><tr><th>When</th><th>Link</th><th>From</th><th>Versions</th><th>Settings</th><th>Error and note</th><th></th></tr></thead><tbody></tbody></table></div>
     </div>
+      </section>
+      <section class="page hidden" data-page="support">
+        <header class="phead"><h1>Support inbox</h1><p class="sub">Messages sent from the <a href="support" target="_blank" rel="noopener">Support page</a> on the website. Name and email are optional, so reply only when there's an address. Mark a message Done when it's handled.</p></header>
+    <div class="chead stickybar" style="margin-bottom:12px">
+      <div class="seg small" role="radiogroup" aria-label="Which messages" id="sstatus"><button type="button" data-st="new" aria-checked="true">New</button><button type="button" data-st="open">Open</button><button type="button" data-st="done">Done</button><button type="button" data-st="all">All</button></div>
+      <span class="cacts"><input id="ssearch" class="search" type="search" placeholder="Search messages" aria-label="Search messages" style="margin:0;max-width:240px">
+      <button class="abtn danger" id="cleardone" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete done</button></span></div>
+    <div class="tiles" id="sutiles"></div>
+    <div id="sulist"></div>
       </section>
       <section class="page hidden" data-page="app">
         <header class="phead"><h1>Android app</h1><p class="sub">Drop the release APK and press Publish. The version is read from the APK, and the update file phones check (<code>/app/version.json</code>) is written for you. <span id="uplimit"></span></p></header>
@@ -388,6 +443,7 @@
         <label class="check"><input type="checkbox" name="disk"> Disk almost full</label>
         <label class="check"><input type="checkbox" name="failures"> Downloads failing again and again</label>
         <label class="check"><input type="checkbox" name="updates"> yt-dlp updates that failed or need a restart</label>
+        <label class="check"><input type="checkbox" name="support"> New support messages</label>
       </div>
       <div class="actions"><button class="btn small" type="submit">Save</button></div>
       <div class="hint" id="alerthint"></div>

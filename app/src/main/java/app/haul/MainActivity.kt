@@ -102,6 +102,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Anonymous usage stats: a small ping when the app is opened (at most every few hours).
+        val g = HaulApp.graph(this)
+        g.scope.launch { if (g.settings.current().usageStats) app.haul.download.UsageStats.ping(applicationContext) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

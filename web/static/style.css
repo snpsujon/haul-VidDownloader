@@ -178,3 +178,18 @@ p.lead a{color:inherit}
 .sitebanner.bad{background:color-mix(in srgb,var(--bad) 16%,var(--ground));border-bottom-color:color-mix(in srgb,var(--bad) 40%,transparent)}
 .sitebanner button{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;background:none;color:var(--mid);font-size:20px;line-height:1;cursor:pointer;border-radius:8px}
 .sitebanner button:hover{color:var(--hi);background:color-mix(in srgb,var(--hi) 8%,transparent)}
+/* Support page form */
+.supportform{display:flex;flex-direction:column;gap:6px;margin-top:22px}
+.supportform label{color:var(--hi);font-weight:600;font-size:14px;margin-top:10px}
+.supportform .opt{color:var(--low);font-weight:400;font-size:12px;margin-left:4px}
+.supportform input,.supportform select,.supportform textarea{width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--s1);font-size:16px;line-height:24px;outline:none;box-sizing:border-box}
+.supportform textarea{resize:vertical;min-height:140px}
+.supportform input:focus,.supportform select:focus,.supportform textarea:focus{border-color:var(--signal)}
+.supportform .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:560px){.supportform .two{grid-template-columns:1fr}}
+.supportform .btn{align-self:flex-start;margin-top:8px}
+.supportform .counter{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--low);text-align:right}
+.supportform .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.small-note{font-size:14px;line-height:21px;color:var(--low)}
+.formhint{min-height:22px;font-size:14px;color:var(--mid)}
+.formhint.bad{color:var(--bad)}

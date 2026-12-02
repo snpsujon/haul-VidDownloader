@@ -69,7 +69,7 @@ func install() error {
 			step("Downloading FFmpeg (the biggest part, about 140 MB)")
 			if err := installFFmpeg(); err != nil {
 				if sys := systemFFmpeg(); sys != "" {
-					step("Couldn't download FFmpeg, so Haul will use the one at " + sys)
+					step(paint(yellow, "Couldn't download FFmpeg, so Haul will use the one at "+sys))
 				} else {
 					return fmt.Errorf("couldn't download FFmpeg: %w", err)
 				}
@@ -78,8 +78,9 @@ func install() error {
 	}
 
 	fmt.Println()
-	fmt.Println("All done. Go back to the browser and click \"Check again\" in Haul's settings,")
-	fmt.Println("or just open the Haul extension and pick \"On this PC\".")
+	success("All done!")
+	fmt.Println("Go back to the browser and click " + paint(bold, "\"Check again\"") + " in Haul's settings,")
+	fmt.Println("or just open the Haul extension and pick " + paint(bold, "\"On this PC\"") + ".")
 	return nil
 }
 
@@ -93,7 +94,8 @@ func uninstall() error {
 	os.Remove(filepath.Join(baseDir(), hostName+".firefox.json"))
 	os.Remove(filepath.Join(baseDir(), exe("haul-helper")+".old"))
 	fmt.Println()
-	fmt.Println("Done. You can delete", baseDir(), "once this window is closed.")
+	success("Done.")
+	fmt.Println("You can delete", baseDir(), "once this window is closed.")
 	return nil
 }
 
@@ -204,33 +206,22 @@ func download(url, dest string) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("%s answered %s", url, resp.Status)
 	}
-	pr := &progressReader{r: resp.Body, total: resp.ContentLength}
-	err = writeAtomic(dest, pr)
-	fmt.Println()
+	bar := startProgress(resp.ContentLength)
+	err = writeAtomic(dest, &progressReader{r: resp.Body, bar: bar})
+	bar.finish(err == nil)
 	return err
 }
 
 type progressReader struct {
-	r           io.Reader
-	total, done int64
-	last        time.Time
+	r   io.Reader
+	bar *progressBar
 }
 
 func (p *progressReader) Read(b []byte) (int, error) {
 	n, err := p.r.Read(b)
-	p.done += int64(n)
-	if time.Since(p.last) > 200*time.Millisecond || err == io.EOF {
-		p.last = time.Now()
-		if p.total > 0 {
-			fmt.Printf("\r   %5.1f MB of %.1f MB (%d%%)   ", mb(p.done), mb(p.total), p.done*100/p.total)
-		} else {
-			fmt.Printf("\r   %5.1f MB   ", mb(p.done))
-		}
-	}
+	p.bar.add(n)
 	return n, err
 }
-
-func mb(n int64) float64 { return float64(n) / 1024 / 1024 }
 
 func writeAtomic(dest string, r io.Reader) error {
 	tmp := dest + ".part"
@@ -269,5 +260,3 @@ func fileExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && !st.IsDir()
 }
-
-func step(s string) { fmt.Println("•", s) }

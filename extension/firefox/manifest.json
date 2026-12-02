@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Haul - Universal Media Downloader",
   "short_name": "Haul",
-  "version": "2.3.0",
+  "version": "2.6.0",
   "description": "Send the video you're watching to Haul on your phone, or save it on this computer.",
   "action": {
     "default_title": "Haul - Universal Media Downloader",
@@ -22,6 +22,7 @@
   "background": {
     "scripts": [
       "common.js",
+      "stats.js",
       "background.js"
     ]
   },
@@ -31,11 +32,17 @@
   },
   "permissions": [
     "activeTab",
+    "alarms",
     "contextMenus",
     "nativeMessaging",
     "notifications",
     "scripting",
-    "storage"
+    "storage",
+    "webRequest"
+  ],
+  "optional_permissions": [
+    "downloads",
+    "cookies"
   ],
   "optional_host_permissions": [
     "<all_urls>"

@@ -1,6 +1,8 @@
-"""Failure reports: when a download fails in the Android app or the browser extension and the
-person turned reports on, the app sends the link, the error and its versions here. The admin
-page's Failures view groups them by site, so a site that broke shows up before people complain.
+"""Failure reports: when a download fails in the Android app or the browser extension, the app
+sends the link, the error and its versions here, either on its own (when the person turned on
+automatic reports) or when the person taps "Send report" on the failed download, optionally with
+a note and an email address for a reply. The admin page's Failures view groups them by site, so
+a site that broke shows up before people complain, and lists reports people sent by hand first.
 
 Reports are kept for REPORT_DAYS. Each address can send at most RATE_PER_HOUR.
 """
@@ -18,6 +20,7 @@ from pydantic import BaseModel, Field
 from . import store
 
 REPORT_DAYS = 30
+MANUAL_DAYS = 90
 RATE_PER_HOUR = 30
 
 _SCHEMA = """
@@ -40,6 +43,8 @@ CREATE TABLE IF NOT EXISTS reports (
 CREATE INDEX IF NOT EXISTS reports_ts ON reports(ts);
 CREATE INDEX IF NOT EXISTS reports_site ON reports(site, ts);
 """
+# Added later; old databases get them with ALTER TABLE.
+_EXTRA = {"note": "TEXT", "email": "TEXT", "log": "TEXT", "manual": "INTEGER NOT NULL DEFAULT 0", "status": "TEXT NOT NULL DEFAULT 'new'"}
 
 _ready = None  # the connection the table was made on
 
@@ -51,7 +56,13 @@ def _db():
         return None
     if _ready is not c:
         c.executescript(_SCHEMA)
-        c.execute("DELETE FROM reports WHERE ts < ?", (time.time() - REPORT_DAYS * 86400,))
+        have = {r[1] for r in c.execute("PRAGMA table_info(reports)")}
+        for col, kind in _EXTRA.items():
+            if col not in have:
+                c.execute(f"ALTER TABLE reports ADD COLUMN {col} {kind}")
+        # Reports people sent by hand are kept longer than automatic ones.
+        c.execute("DELETE FROM reports WHERE ts < ? AND (manual = 0 OR ts < ?)",
+                  (time.time() - REPORT_DAYS * 86400, time.time() - MANUAL_DAYS * 86400))
         c.commit()
         _ready = c
     return c
@@ -97,7 +108,23 @@ def count_since(since: float) -> int:
         return c.execute("SELECT COUNT(*) FROM reports WHERE ts > ?", (since,)).fetchone()[0] if c else 0
 
 
-def summary(days: int = 7, site: str | None = None) -> dict:
+def count_new_manual() -> int:
+    with store._lock:
+        c = _db()
+        return c.execute("SELECT COUNT(*) FROM reports WHERE manual = 1 AND status = 'new'").fetchone()[0] if c else 0
+
+
+def set_status(report_id: int, status: str) -> bool:
+    with store._lock:
+        c = _db()
+        if c is None:
+            return False
+        n = c.execute("UPDATE reports SET status = ? WHERE id = ?", (status, report_id)).rowcount
+        c.commit()
+    return n > 0
+
+
+def summary(days: int = 7, site: str | None = None, manual: bool = False) -> dict:
     """Failing sites (with how many people hit it and the commonest error), errors, and recent reports."""
     since = time.time() - days * 86400
     with store._lock:
@@ -108,6 +135,8 @@ def summary(days: int = 7, site: str | None = None) -> dict:
         if site:
             where += " AND site = ?"
             args.append(site)
+        if manual:
+            where += " AND manual = 1"
         sites = [dict(r) for r in c.execute(
             "SELECT site, COUNT(*) AS n, COUNT(DISTINCT ip) AS people, MAX(ts) AS last, "
             "SUM(ts > ?) AS today, GROUP_CONCAT(DISTINCT source) AS sources "
@@ -129,15 +158,17 @@ def summary(days: int = 7, site: str | None = None) -> dict:
             f"SELECT error, COUNT(*) AS n, COUNT(DISTINCT site) AS sites FROM reports WHERE {where} "
             "GROUP BY error ORDER BY n DESC LIMIT 10", args).fetchall()]
         recent = [dict(r) for r in c.execute(
-            f"SELECT id, ts, source, version, helper, ytdlp, platform, site, url, mode, options, error, country "
-            f"FROM reports WHERE {where} ORDER BY ts DESC LIMIT 100", args).fetchall()]
+            f"SELECT id, ts, source, version, helper, ytdlp, platform, site, url, mode, options, error, country, "
+            f"note, email, log, manual, status FROM reports WHERE {where} ORDER BY ts DESC LIMIT 100", args).fetchall()]
         total = c.execute(f"SELECT COUNT(*) FROM reports WHERE {where}", args).fetchone()[0]
+        sent = c.execute(f"SELECT COUNT(*), SUM(status = 'new') FROM reports WHERE {where} AND manual = 1", args).fetchone()
     for r in recent:
         try:
             r["options"] = json.loads(r["options"] or "{}")
         except ValueError:
             r["options"] = {}
-    return {"days": days, "site": site, "sites": sites, "sources": sources, "errors": errors, "recent": recent, "total": total}
+    return {"days": days, "site": site, "manual": manual, "sites": sites, "sources": sources, "errors": errors, "recent": recent,
+            "total": total, "sent_by_people": sent[0] or 0, "sent_new": sent[1] or 0}
 
 
 def spikes(hours: int = 6, min_people: int = 3) -> list[dict]:
@@ -174,6 +205,10 @@ class Report(BaseModel):
     mode: Literal["video", "audio"] | None = None
     options: dict = Field(default_factory=dict, description="The download's settings, like quality or clip")
     error: str = Field(..., max_length=2000)
+    manual: bool = Field(False, description="The person tapped Send report (instead of an automatic report)")
+    note: str | None = Field(None, max_length=1000, description="What the person wrote about it")
+    email: str | None = Field(None, max_length=200, description="Where to reply, if the person wants an answer")
+    log: str | None = Field(None, max_length=8000, description="The end of the error log (sent with Send report)")
 
 
 def clean_error(e: str) -> str:
@@ -197,9 +232,15 @@ def make_public_router(client_ip, client_country, check_visitor) -> APIRouter:
         if count_ip(ip, time.time() - 3600) >= RATE_PER_HOUR:
             raise HTTPException(429, "Too many reports. Thanks, that's plenty for now.")
         opts = {k: v for k, v in list(body.options.items())[:15] if isinstance(v, (str, int, float, bool)) or v is None}
+        email = (body.email or "").strip() or None
+        if email and not re.match(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$", email):
+            raise HTTPException(422, "That email address doesn't look right. Leave it empty if you don't want a reply.")
         add(source=body.source, version=body.version, helper=body.helper, ytdlp=body.ytdlp,
             platform=body.platform or body.browser, site=site_of(body.url), url=body.url, mode=body.mode,
-            options=json.dumps(opts)[:1000], error=clean_error(body.error), ip=ip, country=client_country(request))
+            options=json.dumps(opts)[:1000], error=clean_error(body.error), ip=ip, country=client_country(request),
+            manual=int(body.manual), note=(body.note or "").strip() or None, email=email,
+            log=((body.log or "").strip()[-8000:] or None) if body.manual else None,
+            status="new" if body.manual else "seen")
 
     return r
 
@@ -208,8 +249,14 @@ def admin_router(require_admin) -> APIRouter:
     r = APIRouter(prefix="/api/admin", tags=["admin"])
 
     @r.get("/reports", dependencies=[Depends(require_admin)], summary="Failure reports grouped by site")
-    async def get_reports(days: int = 7, site: str | None = None):
-        return summary(max(1, min(days, REPORT_DAYS)), site or None)
+    async def get_reports(days: int = 7, site: str | None = None, manual: bool = False):
+        return summary(max(1, min(days, MANUAL_DAYS)), site or None, manual)
+
+    @r.put("/reports/{report_id}", dependencies=[Depends(require_admin)], summary="Mark a report new or done")
+    async def put_report(report_id: int, status: Literal["new", "done"]):
+        if not set_status(report_id, status):
+            raise HTTPException(404, "No such report.")
+        return {"ok": True}
 
     @r.delete("/reports", dependencies=[Depends(require_admin)], summary="Clear failure reports (all, or one site's)")
     async def delete_reports(site: str | None = None):

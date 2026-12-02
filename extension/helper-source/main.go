@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	version  = "0.7.1"
+	version  = "0.9.0"
 	hostName = "app.haul.helper"
 )
 
@@ -89,7 +89,7 @@ func main() {
 	}
 	if err != nil {
 		fmt.Println()
-		fmt.Println("Something went wrong:", err)
+		failure("Something went wrong: " + err.Error())
 	}
 	pause()
 	if err != nil {

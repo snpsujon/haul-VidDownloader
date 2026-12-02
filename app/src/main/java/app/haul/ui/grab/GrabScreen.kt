@@ -124,21 +124,21 @@ fun GrabScreen(
                         onValueChange = vm::onLinkChange,
                         onPaste = {
                             val text = readClipboardText(context)
-                            if (text.isNullOrBlank()) onSnack("Your clipboard is empty.") else vm.submit(text, onPlaylist)
+                            if (text.isNullOrBlank()) onSnack("Your clipboard is empty.") else vm.submit(text, onPlaylist, onQueued)
                         },
                         onClear = vm::clear,
-                        onGo = { vm.submit(vm.link, onPlaylist) },
+                        onGo = { vm.submit(vm.link, onPlaylist, onQueued) },
                         error = vm.linkError,
                         showPaste = vm.link.isEmpty(),
                     )
                     val cl = clip
                     if (cl != null && vm.link.isEmpty() && empty) {
                         Spacer(Modifier.height(12.dp))
-                        ClipboardCard(cl) { vm.submit(cl, onPlaylist) }
+                        ClipboardCard(cl) { vm.submit(cl, onPlaylist, onQueued) }
                     }
                     if (vm.link.isNotEmpty() && vm.phase is GrabViewModel.Phase.Idle && vm.linkError == null) {
                         Spacer(Modifier.height(12.dp))
-                        HButton("Read link", { vm.submit(vm.link, onPlaylist) }, Modifier.fillMaxWidth())
+                        HButton("Read link", { vm.submit(vm.link, onPlaylist, onQueued) }, Modifier.fillMaxWidth())
                     }
                     (vm.phase as? GrabViewModel.Phase.Failed)?.let { f ->
                         Spacer(Modifier.height(16.dp))
@@ -150,7 +150,7 @@ fun GrabScreen(
                     } else {
                         if (cl != null && vm.link.isEmpty()) {
                             Spacer(Modifier.height(12.dp))
-                            ClipboardCard(cl) { vm.submit(cl, onPlaylist) }
+                            ClipboardCard(cl) { vm.submit(cl, onPlaylist, onQueued) }
                         }
                         Spacer(Modifier.height(36.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -356,7 +356,8 @@ fun tapeState(item: DownloadEntity): TapeState = when (item.status) {
 fun statusLine(item: DownloadEntity, withBytes: Boolean = false, withLeft: Boolean = true, now: Long = System.currentTimeMillis()): String {
     val pct = "${(item.progress * 100).toInt()}%"
     return when (item.status) {
-        Status.PROCESSING -> if (item.mediaType == MediaType.AUDIO) "CONVERTING AUDIO…" else "MERGING AUDIO + VIDEO…"
+        Status.PROCESSING -> if (app.haul.engine.DirectLinks.isDirect(item.formatSelector)) "SAVING…"
+        else if (item.mediaType == MediaType.AUDIO) "CONVERTING AUDIO…" else "MERGING AUDIO + VIDEO…"
         Status.PAUSED -> listOf("PAUSED", pct, if (item.totalBytes > 0) Pretty.bytesPair(item.downloadedBytes, item.totalBytes) else "")
             .filter { it.isNotEmpty() }.joinToString(" · ")
         Status.QUEUED -> "${item.formatLabel} · STARTS WHEN A SLOT FREES"

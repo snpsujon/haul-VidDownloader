@@ -13,6 +13,8 @@ import app.haul.data.AudioFormat
 import app.haul.data.MediaType
 import app.haul.engine.AudioChoice
 import app.haul.engine.AudioTrack
+import app.haul.engine.DirectDownloader
+import app.haul.engine.DirectLinks
 import app.haul.engine.EngineException
 import app.haul.engine.Errors
 import app.haul.engine.Fmt
@@ -106,8 +108,8 @@ class GrabViewModel(app: Application) : AndroidViewModel(app) {
         sheetOpen = false
     }
 
-    /** Paste, "Use it", a share, or Go on the keyboard. */
-    fun submit(text: String = link, onPlaylist: () -> Unit = {}) {
+    /** Paste, "Use it", a share, or Go on the keyboard. [onQueued] runs when a plain file goes straight to the queue. */
+    fun submit(text: String = link, onPlaylist: () -> Unit = {}, onQueued: () -> Unit = {}) {
         val url = Links.extract(text)
         if (url == null) {
             link = text
@@ -116,6 +118,11 @@ class GrabViewModel(app: Application) : AndroidViewModel(app) {
         }
         link = Pretty.shortUrl(url)
         linkError = null
+        // A link straight to a file (.zip, .apk, .pdf, .mp4…) needs no reading: queue it.
+        if (DirectLinks.isDirectFile(url)) {
+            queueDirect(url, onQueued)
+            return
+        }
         if (!g.network.read().online) {
             phase = Phase.Offline(url)
             return
@@ -142,6 +149,11 @@ class GrabViewModel(app: Application) : AndroidViewModel(app) {
                 lines.cancel()
                 if (e.canceled) return@launch
                 if (!g.network.read().online) { phase = Phase.Offline(url); return@launch }
+                // yt-dlp doesn't know the link, but it may still be a plain file.
+                if (DirectLinks.ytDlpGaveUp(e.log.ifBlank { e.message ?: "" }) && DirectDownloader().looksLikeFile(url)) {
+                    queueDirect(url, onQueued)
+                    return@launch
+                }
                 val kind = Errors.classify(e.log.ifBlank { e.message ?: "" })
                 val card = Errors.card(kind, 0)
                 phase = Phase.Failed(url, card.title, card.fix, card.suggestUpdate, Errors.technical(e.log.ifBlank { e.message ?: "" }))
@@ -151,6 +163,15 @@ class GrabViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var engineFetchId: String? = null
+
+    private fun queueDirect(url: String, onQueued: () -> Unit) {
+        viewModelScope.launch {
+            g.queue.enqueueDirect(url)
+            link = ""
+            phase = Phase.Idle
+            onQueued()
+        }
+    }
 
     fun cancelFetch() {
         engineFetchId?.let { g.engine.cancel(it) }

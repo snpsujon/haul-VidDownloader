@@ -12,6 +12,8 @@ import app.haul.data.MediaType
 import app.haul.data.SettingsRepository
 import app.haul.data.Status
 import app.haul.data.Storage
+import app.haul.engine.DirectDownloader
+import app.haul.engine.DirectLinks
 import app.haul.engine.DownloadRequest
 import app.haul.engine.EngineException
 import app.haul.engine.Errors
@@ -47,6 +49,8 @@ class DownloadQueue(
     /** Why a running job is being stopped, so the failure path knows it was on purpose. */
     private val stopping = ConcurrentHashMap<Long, Status?>()
     private val lock = Mutex()
+    /** Plain files (a .zip, .apk, .pdf…) and links yt-dlp doesn't know: several connections, resumable. */
+    private val direct = DirectDownloader()
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
@@ -69,12 +73,14 @@ class DownloadQueue(
 
     private fun workDir(id: Long) = File(context.cacheDir, "downloads/$id")
 
-    suspend fun enqueue(info: MediaInfo?, url: String, req: DownloadRequest): Long {
+    suspend fun enqueue(info: MediaInfo?, url: String, req0: DownloadRequest): Long {
+        // A link straight to a file skips yt-dlp and uses the direct downloader.
+        val req = if (info == null && DirectLinks.isDirectFile(url)) directRequest(url) else req0
         val pos = dao.maxPosition() + 1
         val id = dao.insert(
             DownloadEntity(
                 url = info?.url ?: url,
-                title = info?.title ?: "",
+                title = info?.title ?: if (DirectLinks.isDirect(req.selector)) DirectLinks.fileName(null, url, null) else "",
                 uploader = info?.uploader ?: "",
                 site = info?.host ?: MediaInfo.hostOf(url),
                 thumbnailUrl = info?.thumbnail,
@@ -100,6 +106,15 @@ class DownloadQueue(
         pump()
         return id
     }
+
+    /** Queues [url] for the direct downloader, whatever it points at. */
+    suspend fun enqueueDirect(url: String): Long = enqueue(null, url, directRequest(url))
+
+    private fun directRequest(url: String) = DownloadRequest(
+        mediaType = if (DirectLinks.isAudio(url)) MediaType.AUDIO else MediaType.VIDEO,
+        formatLabel = DirectLinks.label(url),
+        selector = DirectLinks.SELECTOR,
+    )
 
     fun pause(id: Long) = scope.launch { stop(id, Status.PAUSED) }
 
@@ -153,6 +168,7 @@ class DownloadQueue(
         if (job != null) {
             stopping[id] = newStatus
             engine.cancel(processId(id))
+            direct.cancel(processId(id))
             job.join()
         }
         if (newStatus != null) dao.setStatus(id, newStatus)
@@ -193,6 +209,7 @@ class DownloadQueue(
         var item = start.copy(status = Status.DOWNLOADING, errorKind = null, errorLog = null)
         dao.update(item)
         val s = settings.current()
+        if (DirectLinks.isDirect(item.formatSelector)) return runDirect(item, s)
         try {
             // Rows queued offline or from a share have no metadata yet.
             if (item.title.isBlank()) {
@@ -238,13 +255,71 @@ class DownloadQueue(
             dao.update(done)
             workDir(item.id).deleteRecursively()
             Notifications.finished(context, done)
+            countUsage(done, ok = true)
+        } catch (e: EngineException) {
+            if (stopping.containsKey(item.id) || e.canceled) return
+            val log = e.log.ifBlank { e.message ?: "" }
+            // yt-dlp doesn't know this link: try it once as a plain file before giving up.
+            if (DirectLinks.ytDlpGaveUp(log) && item.trim.isEmpty()) {
+                val current = dao.get(item.id) ?: return
+                workDir(item.id).deleteRecursively()
+                dao.update(
+                    current.copy(
+                        formatSelector = DirectLinks.SELECTOR, formatLabel = DirectLinks.label(item.url),
+                        status = Status.QUEUED, progress = 0f, downloadedBytes = 0, totalBytes = 0,
+                        errorKind = null, errorLog = null,
+                    )
+                )
+                return
+            }
+            fail(item, log)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.e(TAG, "download ${item.id} failed", t)
+            if (stopping.containsKey(item.id)) return
+            fail(item, t.message ?: t.toString())
+        }
+    }
+
+    /** A plain file: the direct downloader fetches it into the work folder, then it's saved like any download. */
+    private suspend fun runDirect(item: DownloadEntity, s: app.haul.data.AppSettings) {
+        try {
+            val file = direct.download(item.url, workDir(item.id), processId(item.id)) { p ->
+                scope.launch {
+                    val st = if (p.processing) Status.PROCESSING else Status.DOWNLOADING
+                    dao.setProgress(item.id, p.progress, p.downloaded, p.total, p.speedBps, p.etaSec, st)
+                }
+            }
+            dao.setStatus(item.id, Status.PROCESSING)
+            val saved = storage.save(file, s)
+            val done = (dao.get(item.id) ?: item).copy(
+                status = Status.DONE,
+                progress = 1f,
+                fileUri = saved.uri,
+                fileName = saved.name,
+                fileSize = saved.size,
+                mimeType = saved.mime,
+                folderLabel = saved.folderLabel,
+                title = item.title.ifBlank { saved.name.substringBeforeLast('.') },
+                site = item.site.ifBlank { MediaInfo.hostOf(item.url) },
+                finishedAt = System.currentTimeMillis(),
+                speedBps = 0,
+                etaSec = -1,
+                retryCount = 0,
+                retryAt = 0,
+            )
+            dao.update(done)
+            workDir(item.id).deleteRecursively()
+            Notifications.finished(context, done)
+            countUsage(done, ok = true)
         } catch (e: EngineException) {
             if (stopping.containsKey(item.id) || e.canceled) return
             fail(item, e.log.ifBlank { e.message ?: "" })
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
-            Log.e(TAG, "download ${item.id} failed", t)
+            Log.e(TAG, "direct download ${item.id} failed", t)
             if (stopping.containsKey(item.id)) return
             fail(item, t.message ?: t.toString())
         }
@@ -278,8 +353,14 @@ class DownloadQueue(
                 if (settings.current().failureReports) {
                     scope.launch { FailureReports.send(failed, Errors.technical(log, 1), engine.version()) }
                 }
+                countUsage(failed, ok = false)
             }
         }
+    }
+
+    /** Anonymous usage counts (see UsageStats); nothing is kept while the setting is off. */
+    private fun countUsage(item: DownloadEntity, ok: Boolean) {
+        scope.launch { if (settings.current().usageStats) runCatching { UsageStats.record(context, item, ok) } }
     }
 
     private fun estimate(item: DownloadEntity, info: MediaInfo): Long = when (item.mediaType) {

@@ -24,7 +24,7 @@ DEFAULTS = {
         "telegram_token": "", "telegram_chat": "",
         "smtp_host": "", "smtp_port": 587, "smtp_security": "starttls",  # starttls, ssl or none
         "smtp_user": "", "smtp_password": "", "email_from": "", "email_name": "", "email_to": "",
-        "cookies": True, "disk": True, "failures": True, "updates": True,
+        "cookies": True, "disk": True, "failures": True, "updates": True, "support": True,
     },
 }
 # Never sent back to the browser in full.

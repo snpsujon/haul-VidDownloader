@@ -3,12 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Haul settings</title>
+  <title>Settings · Haul</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="pages.css">
   <style>
-    body { padding: 32px 16px 48px; }
-    .wrap { max-width: 620px; margin: 0 auto; }
-    h1 { font-size: 22px; margin: 0 0 24px; display: flex; align-items: center; gap: 10px; }
+    .main .wrap { max-width: 720px; }
+    .group { margin: 34px 0 12px; scroll-margin-top: 16px; }
+    .group:first-of-type { margin-top: 8px; }
+    .gtitle { font-size: 18px; margin: 0 0 2px; }
+    .group p { margin: 0; }
     h2 { font-size: 15px; margin: 0 0 4px; }
     section { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
     section.welcome { border-color: var(--signal); }
@@ -39,61 +42,30 @@
     kbd { background: var(--ground); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font: 600 12px ui-monospace, monospace; }
   </style>
 </head>
-<body>
+<body class="shell">
+<div class="shell-grid">
+  <aside class="side">
+    <a class="brand" href="downloads.html"><img src="icons/icon48.png" alt=""> Haul</a>
+    <nav aria-label="Haul pages">
+      <a href="downloads.html" data-page="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Downloads<span class="count" id="sideActive" hidden></span></a>
+      <a href="options.html" data-page="options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
+      <div class="subnav" aria-label="Settings sections">
+        <a href="#g-pc">This PC</a>
+        <a href="#g-files">Files</a>
+        <a href="#g-pages">On web pages</a>
+        <a href="#g-phone">Phone</a>
+        <a href="#g-privacy">Privacy and help</a>
+      </div>
+    </nav>
+    <div class="foot">
+      <a id="sideHelp" target="_blank" rel="noopener">Help and support</a>
+      <a id="sidePrivacy" target="_blank" rel="noopener">Privacy</a>
+      <span class="muted" id="sideVersion"></span>
+    </div>
+  </aside>
+  <main class="main">
   <div class="wrap">
-    <h1><img src="icons/icon48.png" width="32" height="32" alt=""> Haul settings <a href="history.html" class="btn small" style="margin-left:auto">Download history</a></h1>
-
-    <section>
-      <h2>Send to phone</h2>
-      <p class="muted">What the QR code holds when you scan it with your phone.</p>
-      <label class="choice"><input type="radio" name="qrMode" value="haul">
-        <span><strong>Open straight in Haul</strong><br><span class="muted">Needs the latest Haul app on the phone.</span></span></label>
-      <label class="choice"><input type="radio" name="qrMode" value="plain">
-        <span><strong>Plain page link</strong><br><span class="muted">Opens the page on the phone. Tap Share, then Haul. Works with any version.</span></span></label>
-    </section>
-
-    <section id="pair">
-      <h2>One-tap send to phone</h2>
-      <div id="pairOff">
-        <p class="muted">Pair your phone once. After that, Send to phone goes straight to Haul on it, with no QR code to scan. Links pass through the Haul website and are deleted once your phone picks them up.</p>
-        <button id="pairStart" class="btn primary small">Pair my phone</button>
-      </div>
-      <div id="pairing" hidden>
-        <div class="pairqr"><canvas id="pairQr"></canvas></div>
-        <p class="muted">Scan this with your phone camera and confirm in Haul. Waiting for your phone… The code works for 10 minutes.</p>
-        <button id="pairCancel" class="btn small">Cancel</button>
-      </div>
-      <div id="pairOn" hidden>
-        <div class="status"><span class="dot ok"></span><span>Paired with <span id="pairDevice"></span></span></div>
-        <button id="unpair" class="btn small">Unpair</button>
-      </div>
-      <p id="pairError" class="small err" hidden></p>
-    </section>
-
-    <section id="extras">
-      <h2>Subtitles and cover art</h2>
-      <p class="muted">For downloads on this PC.</p>
-      <div class="grid2">
-        <label class="field">Subtitles
-          <select id="subs">
-            <option value="off">Off</option>
-            <option value="embed">Inside the video</option>
-            <option value="file">Separate .srt file</option>
-          </select>
-        </label>
-        <label class="field">Languages
-          <input id="subLangs" type="text" placeholder="en" spellcheck="false">
-        </label>
-        <label class="field">Cover art
-          <select id="thumb">
-            <option value="off">Off</option>
-            <option value="embed">Inside the file</option>
-            <option value="file">Separate .jpg file</option>
-          </select>
-        </label>
-      </div>
-      <p class="muted small">Language codes separated by commas, like <code>en</code> or <code>bn,en</code>. Auto-made subtitles are used when a video has no others. Subtitles are skipped for audio.</p>
-    </section>
+    <div class="phead"><div><h1>Settings</h1><p>Changes save as you make them.</p></div></div>
 
     <section id="welcome" class="welcome" hidden>
       <h2>Welcome to Haul</h2>
@@ -101,62 +73,7 @@
       <button id="welcomeAllow" class="btn primary">Allow the button on videos</button>
       <p class="muted small">Haul only looks for videos on the page and doesn't read or send anything else. You can turn it off below at any time.</p>
     </section>
-
-    <section id="more">
-      <h2>Video file, sponsors and chapters</h2>
-      <p class="muted">For downloads on this PC.</p>
-      <div class="grid2">
-        <label class="field">Video file type
-          <select id="container">
-            <option value="mp4">MP4 (plays everywhere)</option>
-            <option value="mkv">MKV (best quality, any codec)</option>
-            <option value="webm">WebM (VP9/AV1)</option>
-          </select>
-        </label>
-        <label class="field">Sponsor segments (SponsorBlock)
-          <select id="sponsorBlock">
-            <option value="off">Keep them</option>
-            <option value="remove">Cut them out</option>
-            <option value="mark">Mark them as chapters</option>
-          </select>
-        </label>
-      </div>
-      <label class="choice"><input type="checkbox" id="chapters">
-        <span><strong>Also save each chapter as its own file</strong><br><span class="muted">Handy for albums and mixes uploaded as one video. The chapters go in a folder next to the full file.</span></span></label>
-      <p class="muted small">SponsorBlock uses segments other viewers marked on YouTube videos: sponsors, self-promotion, "like and subscribe" reminders and the non-music parts of music videos.</p>
-    </section>
-
-    <section id="android">
-      <h2>Haul for Android</h2>
-      <p class="muted">Save videos and music right on your phone. Scan this with your phone camera to download the app, or <a id="androidLink" href="#" target="_blank" rel="noopener">open the download page</a>.</p>
-      <div class="pairqr"><canvas id="androidQr"></canvas></div>
-    </section>
-
-    <section id="reportsBox">
-      <h2>Help fix sites that break</h2>
-      <label class="choice"><input type="checkbox" id="reports">
-        <span><strong>Send failure reports</strong><br><span class="muted">When a download fails, Haul sends its link, the error and the Haul, helper and yt-dlp versions to the Haul website. Nothing about your other browsing is sent.</span></span></label>
-    </section>
-
-    <section id="inpage">
-      <h2>Download button on videos</h2>
-      <p class="muted">Shows a Haul button when you point at a video, with Send to phone, Download video and Download audio right there.</p>
-      <label class="choice"><input type="checkbox" id="inpageToggle">
-        <span><strong>Show the button on videos</strong><br><span class="muted">On by default. Haul only looks for videos on the page and doesn't read or send anything else.</span></span></label>
-      <label class="choice" id="youtubeRow"><input type="checkbox" id="youtubeToggle">
-        <span><strong>Also show it on YouTube</strong><br><span class="muted">Off by default. Without it, use the Haul toolbar button, the right-click menu or a keyboard shortcut on YouTube.</span></span></label>
-      <div id="hiddenBox" hidden>
-        <h2 style="margin-top:14px">Hidden on these sites</h2>
-        <ul id="hiddenList" class="sites"></ul>
-      </div>
-    </section>
-
-    <section>
-      <h2>Keyboard shortcuts</h2>
-      <ul id="shortcuts" class="sites"></ul>
-      <button id="editShortcuts" class="btn small">Change shortcuts</button>
-    </section>
-
+    <div class="group" id="g-pc"><h2 class="gtitle">This PC</h2><p class="muted">Downloading on this computer: the helper, where files go, speed and schedule.</p></div>
     <section id="desktop">
       <h2>Download on this PC</h2>
       <div class="status"><span id="dot" class="dot"></span><span id="statusText">Checking…</span></div>
@@ -196,11 +113,153 @@
         <div id="folderSaved" class="saved" hidden>Saved</div>
       </div>
     </section>
+    <section id="manager">
+      <h2>Download manager</h2>
+      <p class="muted">The Haul helper has its own fast downloader: several connections per file, pause and resume, and it picks up where it stopped after a dropped connection or a restart. Paste any link in the Haul popup to use it.</p>
+      <label class="choice"><input type="checkbox" id="catchToggle">
+        <span><strong>Catch all downloads</strong><br><span class="muted">Off by default. When on, files your browser starts downloading go to Haul instead. The browser will ask to let Haul manage your downloads and read cookies, so sites that need you signed in still work. If the helper isn't running, the browser downloads the file as usual.</span></span></label>
+    </section>
+    <section>
+      <h2>Speed and schedule</h2>
+      <p class="muted">For downloads on this PC.</p>
+      <div class="grid2">
+        <label class="field">Download speed limit
+          <select id="speedLimit">
+            <option value="0">No limit</option>
+            <option value="512">512 KB/s</option>
+            <option value="1024">1 MB/s</option>
+            <option value="2048">2 MB/s</option>
+            <option value="5120">5 MB/s</option>
+            <option value="10240">10 MB/s</option>
+            <option value="custom">Custom…</option>
+          </select>
+        </label>
+        <label class="field" id="speedCustomField" hidden>Limit in KB/s
+          <input type="number" id="speedCustom" min="16" max="1000000" step="16">
+        </label>
+      </div>
+      <p class="muted small">Shared by all downloads together. Streamed videos (HLS) can't be slowed down.</p>
+      <label class="choice"><input type="checkbox" id="scheduleOn">
+        <span><strong>Only download at certain times</strong><br><span class="muted">Downloads you start outside these hours wait in the list and start by themselves. Running downloads pause when the time is up and continue next time. The browser needs to be open.</span></span></label>
+      <div class="grid2" id="scheduleTimes">
+        <label class="field">From <input type="time" id="scheduleStart"></label>
+        <label class="field">Until <input type="time" id="scheduleEnd"></label>
+      </div>
+    </section>
+    <div class="group" id="g-files"><h2 class="gtitle">Files</h2><p class="muted">What each download looks like.</p></div>
+    <section id="more">
+      <h2>Video file, sponsors and chapters</h2>
+      <p class="muted">For downloads on this PC.</p>
+      <div class="grid2">
+        <label class="field">Video file type
+          <select id="container">
+            <option value="mp4">MP4 (plays everywhere)</option>
+            <option value="mkv">MKV (best quality, any codec)</option>
+            <option value="webm">WebM (VP9/AV1)</option>
+          </select>
+        </label>
+        <label class="field">Sponsor segments (SponsorBlock)
+          <select id="sponsorBlock">
+            <option value="off">Keep them</option>
+            <option value="remove">Cut them out</option>
+            <option value="mark">Mark them as chapters</option>
+          </select>
+        </label>
+      </div>
+      <label class="choice"><input type="checkbox" id="chapters">
+        <span><strong>Also save each chapter as its own file</strong><br><span class="muted">Handy for albums and mixes uploaded as one video. The chapters go in a folder next to the full file.</span></span></label>
+      <p class="muted small">SponsorBlock uses segments other viewers marked on YouTube videos: sponsors, self-promotion, "like and subscribe" reminders and the non-music parts of music videos.</p>
+    </section>
+    <section id="extras">
+      <h2>Subtitles and cover art</h2>
+      <p class="muted">For downloads on this PC.</p>
+      <div class="grid2">
+        <label class="field">Subtitles
+          <select id="subs">
+            <option value="off">Off</option>
+            <option value="embed">Inside the video</option>
+            <option value="file">Separate .srt file</option>
+          </select>
+        </label>
+        <label class="field">Languages
+          <input id="subLangs" type="text" placeholder="en" spellcheck="false">
+        </label>
+        <label class="field">Cover art
+          <select id="thumb">
+            <option value="off">Off</option>
+            <option value="embed">Inside the file</option>
+            <option value="file">Separate .jpg file</option>
+          </select>
+        </label>
+      </div>
+      <p class="muted small">Language codes separated by commas, like <code>en</code> or <code>bn,en</code>. Auto-made subtitles are used when a video has no others. Subtitles are skipped for audio.</p>
+    </section>
+    <div class="group" id="g-pages"><h2 class="gtitle">On web pages</h2><p class="muted">The Haul button on videos and keyboard shortcuts.</p></div>
+    <section id="inpage">
+      <h2>Download button on videos</h2>
+      <p class="muted">Shows a Haul button when you point at a video, with Send to phone, Download video and Download audio right there.</p>
+      <label class="choice"><input type="checkbox" id="inpageToggle">
+        <span><strong>Show the button on videos</strong><br><span class="muted">On by default. Haul only looks for videos on the page and doesn't read or send anything else.</span></span></label>
+      <label class="choice" id="youtubeRow"><input type="checkbox" id="youtubeToggle">
+        <span><strong>Also show it on YouTube</strong><br><span class="muted">Off by default. Without it, use the Haul toolbar button, the right-click menu or a keyboard shortcut on YouTube.</span></span></label>
+      <div id="hiddenBox" hidden>
+        <h2 style="margin-top:14px">Hidden on these sites</h2>
+        <ul id="hiddenList" class="sites"></ul>
+      </div>
+    </section>
+    <section>
+      <h2>Keyboard shortcuts</h2>
+      <ul id="shortcuts" class="sites"></ul>
+      <button id="editShortcuts" class="btn small">Change shortcuts</button>
+    </section>
+    <div class="group" id="g-phone"><h2 class="gtitle">Phone</h2><p class="muted">Send links to Haul on your Android phone.</p></div>
+    <section>
+      <h2>Send to phone</h2>
+      <p class="muted">What the QR code holds when you scan it with your phone.</p>
+      <label class="choice"><input type="radio" name="qrMode" value="haul">
+        <span><strong>Open straight in Haul</strong><br><span class="muted">Needs the latest Haul app on the phone.</span></span></label>
+      <label class="choice"><input type="radio" name="qrMode" value="plain">
+        <span><strong>Plain page link</strong><br><span class="muted">Opens the page on the phone. Tap Share, then Haul. Works with any version.</span></span></label>
+    </section>
+    <section id="pair">
+      <h2>One-tap send to phone</h2>
+      <div id="pairOff">
+        <p class="muted">Pair your phone once. After that, Send to phone goes straight to Haul on it, with no QR code to scan. Links pass through the Haul website and are deleted once your phone picks them up.</p>
+        <button id="pairStart" class="btn primary small">Pair my phone</button>
+      </div>
+      <div id="pairing" hidden>
+        <div class="pairqr"><canvas id="pairQr"></canvas></div>
+        <p class="muted">Scan this with your phone camera and confirm in Haul. Waiting for your phone… The code works for 10 minutes.</p>
+        <button id="pairCancel" class="btn small">Cancel</button>
+      </div>
+      <div id="pairOn" hidden>
+        <div class="status"><span class="dot ok"></span><span>Paired with <span id="pairDevice"></span></span></div>
+        <button id="unpair" class="btn small">Unpair</button>
+      </div>
+      <p id="pairError" class="small err" hidden></p>
+    </section>
+    <section id="android">
+      <h2>Haul for Android</h2>
+      <p class="muted">Save videos and music right on your phone. Scan this with your phone camera to download the app, or <a id="androidLink" href="#" target="_blank" rel="noopener">open the download page</a>.</p>
+      <div class="pairqr"><canvas id="androidQr"></canvas></div>
+    </section>
+    <div class="group" id="g-privacy"><h2 class="gtitle">Privacy and help</h2><p class="muted">What Haul sends to the website, and where to get help.</p></div>
+    <section id="reportsBox">
+      <h2>Help make Haul better</h2>
+      <label class="choice"><input type="checkbox" id="usageStats">
+        <span><strong>Send anonymous usage stats</strong><br><span class="muted">On by default. A few times a day Haul sends a random ID made just for this extension, its version, your browser, system, CPU type and helper version, and how many downloads worked or failed per site (like youtube.com), video or audio and quality. Never links, titles, file names or your browsing.</span></span></label>
+      <label class="choice"><input type="checkbox" id="reports">
+        <span><strong>Send failure reports automatically</strong><br><span class="muted">When a download fails, Haul sends its link, the error and the Haul, helper and yt-dlp versions to the Haul website. You can always send one by hand with "Send report" on a failed download.</span></span></label>
+      <p class="muted small" id="usageIdLine"></p>
+    </section>
 
-    <p class="muted small">Only save videos you have the right to download.</p>
+    <p class="muted small" style="margin-top:28px">Only save videos you have the right to download.</p>
   </div>
+  </main>
+</div>
   <script src="lib/qrcode.js"></script>
   <script src="common.js"></script>
+  <script src="shell.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

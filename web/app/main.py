@@ -487,7 +487,7 @@ async def page_view(body: PageView, request: Request):
     return Response(status_code=204)
 
 
-from . import admin, legacy, pair, releases, reports, seo  # noqa: E402  (they import names from this module)
+from . import admin, legacy, pair, releases, reports, seo, support, usage  # noqa: E402  (they import names from this module)
 
 app.include_router(admin.router)
 app.include_router(releases.admin_router(admin.require_admin))
@@ -495,6 +495,10 @@ app.include_router(releases.public_router)
 app.include_router(pair.router)
 app.include_router(reports.make_public_router(client_ip, client_country, check_visitor))
 app.include_router(reports.admin_router(admin.require_admin))
+app.include_router(usage.make_public_router(client_ip, client_country, check_visitor))
+app.include_router(usage.admin_router(admin.require_admin))
+app.include_router(support.make_public_router(client_ip, client_country, check_visitor))
+app.include_router(support.admin_router(admin.require_admin))
 app.include_router(seo.router)
 if config.LEGACY_API:
     app.include_router(legacy.router)
@@ -506,7 +510,7 @@ def _page(name: str):
     return serve
 
 
-for _name in ("helper", "about", "privacy", "terms", "copyright", "contact"):
+for _name in ("helper", "about", "privacy", "terms", "copyright", "contact", "support"):
     app.add_api_route(f"/{_name}", _page(_name), methods=["GET"], include_in_schema=False)
 
 

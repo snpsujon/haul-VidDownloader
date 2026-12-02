@@ -70,6 +70,8 @@ data class AppSettings(
     val splitChapters: Boolean = false,
     /** Send the link and error of failed downloads to the website (opt-in). */
     val failureReports: Boolean = false,
+    /** Send anonymous usage counts to the website (on by default; see UsageStats). */
+    val usageStats: Boolean = true,
 ) {
     /** "1080p MP4" */
     val videoPresetLabel: String get() = "${videoHeight}p ${videoContainer.uppercase()}"
@@ -133,6 +135,7 @@ class SettingsRepository(private val context: Context) {
         val sponsorBlock = stringPreferencesKey("sponsor_block")
         val splitChapters = booleanPreferencesKey("split_chapters")
         val failureReports = booleanPreferencesKey("failure_reports")
+        val usageStats = booleanPreferencesKey("usage_stats")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -168,6 +171,7 @@ class SettingsRepository(private val context: Context) {
             sponsorBlock = p[K.sponsorBlock]?.let { runCatching { SponsorBlockMode.valueOf(it) }.getOrNull() } ?: SponsorBlockMode.OFF,
             splitChapters = p[K.splitChapters] ?: false,
             failureReports = p[K.failureReports] ?: false,
+            usageStats = p[K.usageStats] ?: true,
         )
     }
 
@@ -215,6 +219,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSponsorBlock(m: SponsorBlockMode) = context.dataStore.edit { it[K.sponsorBlock] = m.name }
     suspend fun setSplitChapters(on: Boolean) = context.dataStore.edit { it[K.splitChapters] = on }
     suspend fun setFailureReports(on: Boolean) = context.dataStore.edit { it[K.failureReports] = on }
+    suspend fun setUsageStats(on: Boolean) = context.dataStore.edit { it[K.usageStats] = on }
     suspend fun setSubtitles(lang: String, mode: SubtitleMode) = context.dataStore.edit {
         it[K.subtitleLang] = lang
         it[K.subtitleMode] = mode.name

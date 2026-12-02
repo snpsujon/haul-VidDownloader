@@ -24,7 +24,7 @@ const $ = (id) => document.getElementById(id);
     setTimeout(() => ($('folderSaved').hidden = true), 1500);
   };
   $('openFolder').onclick = () => browser.runtime.sendMessage({ cmd: 'openFolder', folder: $('folder').value.trim() });
-  $('recheck').onclick = check;
+  $('recheck').onclick = () => check(true);
   $('update').onclick = async () => {
     $('update').disabled = true;
     $('update').textContent = 'Updating…';
@@ -59,7 +59,8 @@ const $ = (id) => document.getElementById(id);
       if (granted) await saveSettings({ inpageButton: true });
     } else {
       await saveSettings({ inpageButton: false });
-      await browser.permissions.remove(ALL_SITES);
+      // "Catch all downloads" still uses the site permission to send cookies.
+      if (!(await getSettings()).catchDownloads) await browser.permissions.remove(ALL_SITES);
     }
     syncYt();
   };
@@ -117,6 +118,68 @@ const $ = (id) => document.getElementById(id);
   $('sponsorBlock').onchange = () => saveSettings({ sponsorBlock: $('sponsorBlock').value });
   $('chapters').onchange = () => saveSettings({ chapters: $('chapters').checked });
   $('reports').onchange = () => saveSettings({ reports: $('reports').checked });
+  $('usageStats').checked = settings.usageStats !== false;
+  $('usageStats').onchange = () => saveSettings({ usageStats: $('usageStats').checked });
+  browser.storage.local.get('usageId').then(({ usageId }) => {
+    if (usageId) $('usageIdLine').textContent = `Install ID: ${usageId} (send it to us from the support page to have its stats deleted). `;
+    const a = document.createElement('a');
+    a.href = SITE_URL + '/support?source=extension&category=extension';
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = 'Help and support';
+    $('usageIdLine').append(a);
+  });
+
+  // Catch all downloads: needs the downloads and cookies permissions, asked for only when switched on.
+  const CATCH_PERMS = { permissions: ['downloads', 'cookies'] };
+  const catchToggle = $('catchToggle');
+  catchToggle.checked = !!settings.catchDownloads && (await browser.permissions.contains(CATCH_PERMS));
+  catchToggle.onchange = async () => {
+    if (catchToggle.checked) {
+      let granted = false;
+      try { granted = await browser.permissions.request({ ...CATCH_PERMS, origins: ['<all_urls>'] }); } catch {}
+      catchToggle.checked = granted;
+      await saveSettings({ catchDownloads: granted });
+    } else {
+      await saveSettings({ catchDownloads: false });
+    }
+  };
+
+  // Speed limit and schedule
+  const PRESETS = ['0', '512', '1024', '2048', '5120', '10240'];
+  const speedSel = $('speedLimit');
+  const speedCustom = $('speedCustom');
+  const limit = String(settings.speedLimitKBps || 0);
+  speedSel.value = PRESETS.includes(limit) ? limit : 'custom';
+  speedCustom.value = settings.speedLimitKBps || 1024;
+  $('speedCustomField').hidden = speedSel.value !== 'custom';
+  const saveCustom = () => {
+    const v = Math.round(Number(speedCustom.value));
+    saveSettings({ speedLimitKBps: v >= 16 ? Math.min(v, 1000000) : 0 });
+  };
+  speedSel.onchange = () => {
+    $('speedCustomField').hidden = speedSel.value !== 'custom';
+    if (speedSel.value === 'custom') saveCustom();
+    else saveSettings({ speedLimitKBps: Number(speedSel.value) });
+  };
+  speedCustom.onchange = saveCustom;
+
+  const sched = { ...DEFAULTS.schedule, ...(settings.schedule || {}) };
+  const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+  $('scheduleOn').checked = !!sched.on;
+  $('scheduleStart').value = sched.start;
+  $('scheduleEnd').value = sched.end;
+  const showTimes = () => { $('scheduleTimes').style.opacity = $('scheduleOn').checked ? '1' : '.5'; };
+  showTimes();
+  const saveSchedule = () => {
+    const start = TIME.test($('scheduleStart').value) ? $('scheduleStart').value : sched.start;
+    const end = TIME.test($('scheduleEnd').value) ? $('scheduleEnd').value : sched.end;
+    showTimes();
+    saveSettings({ schedule: { on: $('scheduleOn').checked && start !== end, start, end } });
+  };
+  $('scheduleOn').onchange = saveSchedule;
+  $('scheduleStart').onchange = saveSchedule;
+  $('scheduleEnd').onchange = saveSchedule;
 
   // Pairing
   $('pairStart').onclick = startPairing;
@@ -174,19 +237,36 @@ function stopPairing() {
   renderPairState();
 }
 
-// Shows "Get helper X" when the website has a newer helper than the installed one.
-async function offerNewHelper(installed) {
-  try {
-    const r = await fetch(RELEASES_URL, { cache: 'no-store' });
-    const { helper } = await r.json();
-    if (!helper?.version || !newerVersion(helper.version, installed)) return;
-    // Windows gets the new .exe directly. Elsewhere the helper page shows the install line again.
-    $('newHelper').href = IS_WINDOWS ? new URL(helper.url || '/get/helper', SITE_URL).href : HELPER_DOWNLOAD_URL;
-    $('newHelper').textContent = `Get helper ${helper.version}`;
-    $('newHelper').hidden = false;
-  } catch {
-    // The site isn't reachable or doesn't allow this request. Nothing to show.
+// Shows "Update helper to X" when the website has a newer helper than the installed one.
+// Helpers from 0.8.0 on update themselves; older ones get the download link.
+async function offerNewHelper() {
+  const u = await browser.runtime.sendMessage({ cmd: 'helperUpdateCheck', force: true });
+  const b = $('newHelper');
+  if (!u?.ok || !u.available) return;
+  b.hidden = false;
+  if (!u.canSelfUpdate) {
+    b.href = u.downloadUrl;
+    b.textContent = `Get helper ${u.latest}`;
+    return;
   }
+  b.href = '#';
+  b.removeAttribute('target');
+  b.textContent = `Update helper to ${u.latest}`;
+  b.onclick = async (e) => {
+    e.preventDefault();
+    if (b.dataset.busy) return;
+    b.dataset.busy = '1';
+    b.textContent = 'Updating…';
+    const r = await browser.runtime.sendMessage({ cmd: 'helperUpdate' });
+    delete b.dataset.busy;
+    if (r?.ok) {
+      b.hidden = true;
+      check();
+    } else {
+      b.textContent = `Update helper to ${u.latest}`;
+      $('details').textContent = r?.error || 'The update failed. Try again later.';
+    }
+  };
 }
 
 function renderHidden(sites) {
@@ -207,10 +287,10 @@ function renderHidden(sites) {
   }));
 }
 
-async function check() {
+async function check(fresh) {
   $('statusText').textContent = 'Checking…';
   $('dot').className = 'dot';
-  const s = await browser.runtime.sendMessage({ cmd: 'status' });
+  const s = await browser.runtime.sendMessage({ cmd: 'status', fresh: !!fresh });
   const ready = s.ok && s.ready;
   $('dot').className = 'dot ' + (ready ? 'ok' : 'bad');
   $('setupSteps').hidden = ready;
@@ -220,7 +300,7 @@ async function check() {
   if (ready) {
     $('statusText').textContent = 'Ready';
     $('details').textContent = `Helper ${s.version} · yt-dlp ${s.ytdlp} · FFmpeg ${s.ffmpeg ? 'found' : 'missing'}`;
-    offerNewHelper(s.version);
+    offerNewHelper();
   } else if (s.ok) {
     $('statusText').textContent = 'Helper found, but its tools are missing';
     $('details').textContent = IS_WINDOWS

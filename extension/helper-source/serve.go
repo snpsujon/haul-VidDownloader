@@ -42,11 +42,21 @@ type message struct {
 	AudioLang    string `json:"audioLang,omitempty"`    // audio track language, like "en" or "es-419"
 	SponsorBlock string `json:"sponsorBlock,omitempty"` // "", "remove" or "mark" (as chapters)
 	Chapters     bool   `json:"chapters,omitempty"`     // also save each chapter as its own file
+
+	// Direct downloads ("fetch"): see fetch.go.
+	AudioURL    string            `json:"audioUrl,omitempty"`    // "dash": the audio-only file
+	Kind        string            `json:"kind,omitempty"`        // "file", "hls", "dash" or "auto"
+	Name        string            `json:"name,omitempty"`        // suggested file name
+	Headers     map[string]string `json:"headers,omitempty"`     // sent with every request; never logged
+	Connections int               `json:"connections,omitempty"` // parallel connections per file (1-16)
+
+	// "config": settings that apply to every download.
+	LimitKBps int `json:"limitKBps,omitempty"` // speed limit in KB/s, 0 for none
 }
 
 // features lists what this helper can do, so the extension and the website know what they can
 // send it instead of using the server.
-var features = []string{"clip", "subs", "audioLang", "container", "sponsorblock", "chapters"}
+var features = []string{"clip", "subs", "audioLang", "container", "sponsorblock", "chapters", "selfUpdate", "fetch", "speedLimit"}
 
 // SponsorBlock segments Haul removes or marks: sponsors, self-promotion, "like and subscribe"
 // reminders and the non-music parts of music videos.
@@ -72,6 +82,7 @@ func serve() {
 		log.SetOutput(io.Discard)
 	}
 	log.Printf("started %s", version)
+	removeOldCopy()
 
 	in := bufio.NewReader(os.Stdin)
 	for {
@@ -112,18 +123,40 @@ func handle(m message) {
 	switch m.Type {
 	case "hello":
 		send(out{"req": m.Req, "type": "hello", "version": version, "ready": fileExists(ytdlpPath()) && fileExists(ffmpegPath()),
-			"ytdlp": ytdlpVersion(), "ffmpeg": fileExists(ffmpegPath()), "folder": defaultFolder(), "features": features})
+			"ytdlp": ytdlpVersion(), "ffmpeg": fileExists(ffmpegPath()), "folder": defaultFolder(), "features": features, "build": buildName()})
 	case "download":
 		go runDownload(m)
 	case "formats":
 		go runFormats(m)
+	case "config":
+		speedLimit.set(m.LimitKBps)
+		if m.Req != 0 {
+			send(out{"req": m.Req, "ok": true})
+		}
+	case "fetch":
+		go runFetch(m)
+	case "pause":
+		if !stopFetch(m.ID, "pause") {
+			send(out{"type": "paused", "id": m.ID}) // not running (finished, or the helper restarted): nothing to stop
+		}
 	case "cancel":
+		if stopFetch(m.ID, "cancel") {
+			break
+		}
 		jobsMu.Lock()
-		if j := jobs[m.ID]; j != nil && j.cmd.Process != nil {
+		j := jobs[m.ID]
+		if j != nil && j.cmd.Process != nil {
 			j.cancelled = true
 			j.cmd.Process.Kill()
 		}
 		jobsMu.Unlock()
+		if j == nil && m.ID != "" && !strings.ContainsAny(m.ID, `/\.:`) {
+			// A paused direct download: only its parts are left.
+			if dir, err := folderFor(m.Folder); err == nil {
+				removeTmp(dir, m.ID)
+			}
+			send(out{"type": "cancelled", "id": m.ID})
+		}
 	case "reveal":
 		if pathExists(m.Path) {
 			reveal(m.Path)
@@ -144,6 +177,8 @@ func handle(m message) {
 			err = openFolder(dir)
 		}
 		send(out{"req": m.Req, "ok": err == nil, "error": errText(err)})
+	case "selfUpdate":
+		go runSelfUpdate(m)
 	case "update":
 		go func() {
 			c := exec.Command(ytdlpPath(), "-U")
@@ -228,6 +263,9 @@ func ytdlpArgs(m message, dir string) []string {
 		"--print", "after_move:HAULF %(filepath)s",
 		// Unknown sites give ids like "123?token=...&lang=en-1"; keep "123-1" so file names stay short.
 		"--replace-in-metadata", "id", `\?.*?(-\d+)?$`, `\1`,
+	}
+	if kb := speedLimit.kbps(); kb > 0 {
+		a = append(a, "--limit-rate", strconv.Itoa(kb)+"K")
 	}
 	if m.Playlist {
 		a = append(a, "--yes-playlist", "--ignore-errors")
@@ -534,6 +572,7 @@ func friendly(e string) string {
 }
 
 func cancelAll() {
+	cancelAllFetches()
 	jobsMu.Lock()
 	defer jobsMu.Unlock()
 	for _, j := range jobs {
@@ -549,4 +588,43 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+var updating sync.Mutex
+
+// runSelfUpdate installs a newer helper from the website, then exits so the browser starts it.
+func runSelfUpdate(m message) {
+	if !updating.TryLock() {
+		send(out{"req": m.Req, "ok": false, "error": "The helper is already updating."})
+		return
+	}
+	defer updating.Unlock()
+	jobsMu.Lock()
+	busy := len(jobs)
+	jobsMu.Unlock()
+	busy += fetchCount()
+	if busy > 0 {
+		send(out{"req": m.Req, "ok": false, "error": "Wait for the downloads to finish, then update the helper."})
+		return
+	}
+	self, err := executable()
+	newVersion := ""
+	if err == nil {
+		newVersion, err = selfUpdate(siteURL(), self)
+	}
+	if err != nil {
+		log.Printf("self-update failed: %v", err)
+		send(out{"req": m.Req, "ok": false, "error": errText(err)})
+		return
+	}
+	if newVersion == "" {
+		send(out{"req": m.Req, "ok": true, "updated": false, "version": version})
+		return
+	}
+	log.Printf("updated to %s, restarting", newVersion)
+	send(out{"req": m.Req, "ok": true, "updated": true, "version": newVersion})
+	// Give the browser a moment to read the answer, then stop. It starts the new helper on its next message.
+	time.Sleep(500 * time.Millisecond)
+	cancelAll()
+	os.Exit(0)
 }

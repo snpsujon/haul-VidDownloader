@@ -170,8 +170,33 @@ fun SettingsScreen(
                 SettingsGroup("PRIVACY") {
                     val site = Uri.parse(BuildConfig.WEBSITE_URL).host?.removePrefix("www.") ?: "the website"
                     SettingsRow(
-                        "Send failure reports", "When a download fails, send its link and error to $site so broken sites get fixed",
-                        { vm.setFailureReports(!s.failureReports) }, first = true, switch = s.failureReports,
+                        "Send anonymous usage stats",
+                        "App version, Android version, phone model and how many downloads worked per site. No links, titles or accounts.",
+                        { vm.setUsageStats(!s.usageStats) }, first = true, switch = s.usageStats,
+                    )
+                    SettingsRow(
+                        "Send failure reports automatically", "When a download fails, send its link and error to $site so broken sites get fixed. You can always send one by hand from the Queue.",
+                        { vm.setFailureReports(!s.failureReports) }, switch = s.failureReports,
+                    )
+                    SettingsRow(
+                        "Install ID", vm.installId,
+                        {
+                            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Haul install ID", vm.installId))
+                            snack.show("Install ID copied. Send it to us to have this install's stats deleted.")
+                        },
+                        monoSubtitle = true, trailing = Trailing.None,
+                    )
+                    SettingsRow(
+                        "Privacy policy", "What's sent and how long it's kept",
+                        { openWeb(ctx, "privacy") }, trailing = Trailing.External,
+                    )
+                }
+                SettingsGroup("HELP") {
+                    SettingsRow(
+                        "Help and support", "Ask a question, report a problem or suggest an idea",
+                        { openWeb(ctx, "support?source=app&category=app&version=${BuildConfig.VERSION_NAME}&platform=" + Uri.encode("Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}".take(60))) },
+                        first = true, trailing = Trailing.External,
                     )
                 }
                 SettingsGroup("ABOUT") {
@@ -188,6 +213,16 @@ fun SettingsScreen(
             folderPicker.launch(null)
         }
         Pickers(vm, s)
+    }
+}
+
+/** Opens a page of the website (support, privacy) in the browser. */
+private fun openWeb(ctx: android.content.Context, path: String) {
+    runCatching {
+        ctx.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(BuildConfig.WEBSITE_URL.trimEnd('/') + "/" + path))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 }
 

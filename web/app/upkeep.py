@@ -8,7 +8,7 @@ import shutil
 import threading
 import time
 
-from . import config, cookies, engine, notify, reports, settings, store
+from . import config, cookies, engine, notify, reports, settings, store, support
 
 log = logging.getLogger("haul.upkeep")
 _stop = threading.Event()
@@ -56,6 +56,16 @@ def alerts() -> list[dict]:
     for r in reports.spikes(6, 3):
         out.append({"level": "warn", "kind": "failures", "key": f"reports-{r['site']}",
                     "text": f"{r['site']}: {r['people']} people reported failed downloads in the last 6 hours ({r['n']} reports). See Failures."})
+
+    s = support.newest_new()
+    if s:
+        # Keyed by the newest message, so each new one sends one alert.
+        out.append({"level": "warn", "kind": "support", "key": f"support-{s['id']}",
+                    "text": f"{s['n']} new support message{'s' if s['n'] != 1 else ''}. See Support inbox."})
+    n = reports.count_new_manual()
+    if n:
+        out.append({"level": "warn", "kind": "failures", "key": f"sent-reports-{n}",
+                    "text": f"{n} failure report{'s' if n != 1 else ''} sent by people with Send report. See Failures."})
 
     du = shutil.disk_usage(config.DATA_DIR)
     if du.free < 2 * 1024 ** 3 or du.free / du.total < 0.05:

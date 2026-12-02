@@ -1,0 +1,6 @@
+- Links to plain files (zip, apk, pdf, mp4 and more) now download directly, with several connections at once
+- Direct downloads can be paused and resumed, even after the app is closed
+- If a site is not supported for video, Haul tries the link as a plain file download
+- Send report on a failed download, with an optional note and email, so we can fix the site
+- Anonymous usage stats (on by default, turn off in Settings > Privacy). No links or titles are sent
+- Help and support link in Settings

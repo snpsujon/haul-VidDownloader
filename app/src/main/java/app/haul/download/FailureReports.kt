@@ -12,17 +12,29 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Opt-in failure reports (Settings → Send failure reports). When a download fails for good, its
- * link, the error line and the app and yt-dlp versions go to the website's /api/reports, so the
- * admin page shows which sites broke. Nothing else is sent, and nothing is sent when it's off.
+ * Failure reports. Two ways in:
+ * - automatic (Settings → Send failure reports, off by default): when a download fails for good,
+ *   its link, the error line and the app and yt-dlp versions go to the website's /api/reports;
+ * - by hand: "Send report" on a failed download in the Queue sends the same plus the person's
+ *   note, an optional email for a reply and the end of the log ([manual] = true).
+ * The admin page's Failures view shows both, with reports people sent listed as new until marked done.
  */
 object FailureReports {
     private const val TAG = "FailureReports"
 
     private val configured: Boolean get() = !BuildConfig.WEBSITE_URL.contains("example.com")
 
-    suspend fun send(item: DownloadEntity, error: String, ytdlp: String?) = withContext(Dispatchers.IO) {
-        if (!configured || error.isBlank()) return@withContext
+    /** Returns true when the website took the report. */
+    suspend fun send(
+        item: DownloadEntity,
+        error: String,
+        ytdlp: String?,
+        manual: Boolean = false,
+        note: String? = null,
+        email: String? = null,
+        log: String? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!configured || (error.isBlank() && !manual)) return@withContext false
         val body = JSONObject()
             .put("source", "app")
             .put("version", BuildConfig.VERSION_NAME)
@@ -39,7 +51,13 @@ object FailureReports {
                     .put("clip", item.trim.isNotEmpty())
                     .put("subs", item.subtitleLang.isNotEmpty()),
             )
-            .put("error", error.take(1000))
+            .put("error", error.ifBlank { "No error message" }.take(1000))
+        if (manual) {
+            body.put("manual", true)
+            note?.trim()?.takeIf { it.isNotEmpty() }?.let { body.put("note", it.take(1000)) }
+            email?.trim()?.takeIf { it.isNotEmpty() }?.let { body.put("email", it.take(200)) }
+            log?.takeIf { it.isNotBlank() }?.let { body.put("log", it.takeLast(8000)) }
+        }
         runCatching {
             val conn = URL(BuildConfig.WEBSITE_URL.trimEnd('/') + "/api/reports").openConnection() as HttpURLConnection
             try {
@@ -50,10 +68,10 @@ object FailureReports {
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.setRequestProperty("User-Agent", "Haul-Android/${BuildConfig.VERSION_NAME}")
                 conn.outputStream.use { it.write(body.toString().toByteArray()) }
-                conn.responseCode
+                conn.responseCode in 200..299
             } finally {
                 conn.disconnect()
             }
-        }.onFailure { Log.w(TAG, "couldn't send a failure report", it) }
+        }.onFailure { Log.w(TAG, "couldn't send a failure report", it) }.getOrDefault(false)
     }
 }

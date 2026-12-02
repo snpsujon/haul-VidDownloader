@@ -18,7 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, cookies, engine, geo, notify, reports, settings, store, upkeep, visits
+from . import config, cookies, engine, geo, notify, reports, settings, store, support, upkeep, visits
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -198,6 +198,8 @@ async def overview():
         "stats": store.stats(),
         "alerts": upkeep.alerts(),
         "reports_today": reports.count_since(time.time() - 86400),
+        "reports_sent_new": reports.count_new_manual(),
+        "support_new": support.counts().get("new", 0),
         "upkeep": {"auto_update": config.AUTO_UPDATE, "hour": config.AUTO_UPDATE_HOUR,
                    "auto_restart": config.AUTO_RESTART, "last": upkeep.state().get("update")},
         "settings": {
@@ -391,6 +393,7 @@ class AlertSettings(BaseModel):
     email_to: str = Field("", max_length=500)
     cookies: bool = True
     disk: bool = True
+    support: bool = True
     failures: bool = True
     updates: bool = True
 

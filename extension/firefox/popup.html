@@ -10,17 +10,29 @@
   <header>
     <img src="icons/icon32.png" width="22" height="22" alt="">
     <strong>Haul</strong>
-    <a id="history" href="#" title="Download history" aria-label="Download history">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 3"/></svg>
+    <a id="allDownloads" href="#" title="Downloads and history" aria-label="Downloads and history">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
     </a>
     <a id="settings" href="#" title="Settings" aria-label="Settings">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </a>
   </header>
 
-  <section class="page">
-    <div id="pageTitle" class="title">…</div>
-    <div id="pageHost" class="muted small"></div>
+  <form id="paste" class="paste" autocomplete="off">
+    <input id="pasteUrl" type="url" placeholder="Paste any link: video or file" aria-label="Paste any link" spellcheck="false">
+    <button id="pasteGo" class="btn primary small" type="submit">Download</button>
+  </form>
+  <div id="pasteMsg" class="small" hidden></div>
+
+  <section class="page" id="pageBox">
+    <div class="pageText">
+      <div id="pageTitle" class="title">…</div>
+      <div id="pageHost" class="muted small"></div>
+    </div>
+    <button id="grabLinks" class="chip" title="List every file and video link on this page" hidden>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+      All links
+    </button>
   </section>
 
   <div id="noPage" class="empty" hidden>
@@ -28,6 +40,7 @@
   </div>
 
   <main id="main">
+    <div id="pageTools">
     <div class="seg" role="tablist">
       <button role="tab" data-tab="phone" aria-selected="true">To phone</button>
       <button role="tab" data-tab="pc" aria-selected="false">On this PC</button>
@@ -60,6 +73,11 @@
           <span class="muted">Saving on this PC needs the small Haul helper app. It takes about a minute.</span></p>
         <button id="getHelper" class="btn primary block">Download the PC helper</button>
         <button id="setup" class="btn block" style="margin-top:8px">How to set it up</button>
+      </div>
+
+      <div id="helperUpdate" class="update-bar" hidden>
+        <span id="helperUpdateText">Helper update available</span>
+        <button id="helperUpdateBtn" class="btn small primary">Update</button>
       </div>
 
       <div id="pcReady" hidden>
@@ -96,8 +114,18 @@
         </div>
         <div id="formatsNote" class="muted small" hidden>Checking which qualities this video has…</div>
         <div id="pcError" class="error small" hidden></div>
-      </div>
 
+        <div id="found" class="found" hidden>
+          <div class="foundHead"><span>Playing on this page</span><span id="foundCount" class="count"></span></div>
+          <ul id="foundList"></ul>
+          <button id="foundMore" class="more" hidden></button>
+          <p id="foundDrm" class="muted small" hidden>This page's video is protected (DRM), so Haul can't save it.</p>
+        </div>
+      </div>
+    </section>
+    </div>
+
+    <section id="downloads">
       <ul id="jobs"></ul>
       <div class="row end" id="jobsActions" hidden>
         <button id="openFolder" class="btn small">Open folder</button>

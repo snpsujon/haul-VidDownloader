@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grab links · Haul</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body>
+  <div class="wrap">
+    <h1><img src="icons/icon48.png" width="32" height="32" alt=""> Grab links</h1>
+    <p id="from" class="sub"></p>
+    <div class="bar-top">
+      <input id="q" type="text" placeholder="Filter by name or address" spellcheck="false">
+      <button id="all" class="btn small">Select all shown</button>
+      <button id="none" class="btn small">Select none</button>
+    </div>
+    <div id="chips" class="chips bar-top"></div>
+    <ul id="list" class="links"></ul>
+    <p id="empty" class="empty" hidden>No links found on this page.</p>
+    <div class="footer">
+      <button id="go" class="btn primary" disabled>Download selected</button>
+      <span id="msg" class="msg"></span>
+    </div>
+  </div>
+  <script src="common.js"></script>
+  <script src="links.js"></script>
+</body>
+</html>

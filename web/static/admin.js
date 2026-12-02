@@ -56,7 +56,7 @@
 
   // Pages: the sidebar picks one by the address's #hash ------------------------------------
 
-  var PAGES = ['dashboard', 'stats', 'jobs', 'log', 'failures', 'app', 'notices', 'extension', 'helper', 'files', 'site', 'blocking', 'alerts', 'cookies', 'server'];
+  var PAGES = ['dashboard', 'stats', 'jobs', 'log', 'failures', 'support', 'app', 'notices', 'extension', 'helper', 'files', 'site', 'blocking', 'alerts', 'cookies', 'server'];
   function route() {
     var page = location.hash.slice(1);
     if (PAGES.indexOf(page) < 0) page = 'dashboard';
@@ -70,6 +70,7 @@
       if (page === 'stats') loadStats();
       if (page === 'notices') loadNotices();
       if (page === 'failures') loadFailures();
+      if (page === 'support') loadSupport();
       if (page === 'site' || page === 'blocking' || page === 'alerts') loadSettings();
     }
     document.title = (document.querySelector('[data-nav="' + page + '"] span') || {}).textContent + ' · Haul admin';
@@ -136,6 +137,7 @@
     badge('nav-alerts', (o.alerts || []).length ? String(o.alerts.length) : '');
     badge('nav-jobs', o.active_jobs ? String(o.active_jobs) : '');
     badge('nav-failures', o.reports_today ? String(o.reports_today) : '');
+    badge('nav-support', o.support_new ? String(o.support_new) : '');
     $('nav-cookies').classList.toggle('hidden', !(o.cookies && o.cookies.present && (o.cookies.ok === false || o.cookies.expired)));
     var s = o.stats || {};
     $('tiles').innerHTML =
@@ -310,7 +312,7 @@
 
   // Failures: reports from the app and the extension ----------------------------------------
 
-  var fdays = 7, fsite = null;
+  var fdays = 7, fsite = null, fmanual = false, flast = {};
   function settingsText(o, mode) {
     o = o || {};
     var bits = [mode || ''];
@@ -325,11 +327,13 @@
     return bits.filter(Boolean).join(' · ');
   }
   function loadFailures() {
-    api('reports?days=' + fdays + (fsite ? '&site=' + encodeURIComponent(fsite) : '')).then(function (r) {
+    api('reports?days=' + fdays + (fsite ? '&site=' + encodeURIComponent(fsite) : '') + (fmanual ? '&manual=true' : '')).then(function (r) {
       var people = r.sites.reduce(function (a, s) { return a + s.people; }, 0);
       var src = {}; r.sources.forEach(function (s) { src[s.source] = s.n; });
+      flast = {}; r.recent.forEach(function (x) { flast[x.id] = x; });
       $('ftiles').innerHTML = tile('Reports', r.total) + tile('Sites', r.sites.length) + tile('People', people) +
-        tile('From the app', src.app || 0) + tile('From the extension', src.extension || 0);
+        tile('From the app', src.app || 0) + tile('From the extension', src.extension || 0) +
+        tile('Sent by people', r.sent_by_people || 0) + tile('Not looked at yet', r.sent_new || 0, (r.sent_new || 0) > 0);
       $('fsite').innerHTML = fsite ? 'Only ' + esc(fsite) + ' · <a href="#" id="fall">show all sites</a>' : '';
       if ($('fall')) $('fall').onclick = function (e) { e.preventDefault(); fsite = null; loadFailures(); };
       $('fsites').tBodies[0].innerHTML = r.sites.map(function (s) {
@@ -343,11 +347,16 @@
       $('fcount').textContent = r.recent.length < r.total ? 'latest ' + r.recent.length + ' of ' + r.total : '';
       $('freports').tBodies[0].innerHTML = r.recent.map(function (x) {
         var vers = [x.version ? 'v' + x.version : '', x.helper ? 'helper ' + x.helper : '', x.ytdlp ? 'yt-dlp ' + x.ytdlp : ''].filter(Boolean).join('<br>');
-        return '<tr><td class="mono">' + esc(when(x.ts)) + '</td><td class="title"><a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.url) + '</a></td>' +
+        var sent = x.manual ? '<span class="chip' + (x.status === 'new' ? ' on' : '') + '">' + (x.status === 'new' ? 'Sent by person · new' : 'Sent by person') + '</span><br>' : '';
+        var note = x.note ? '<div class="fnote">“' + esc(x.note) + '”</div>' : '';
+        var mail = x.email ? '<div><small><a href="mailto:' + esc(x.email) + '?subject=' + encodeURIComponent('Your Haul report: ' + (x.site || 'download')) + '">' + esc(x.email) + '</a></small></div>' : '';
+        return '<tr' + (x.manual && x.status === 'new' ? ' class="fresh"' : '') + '><td class="mono">' + esc(when(x.ts)) + '</td><td class="title"><a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.url) + '</a></td>' +
           '<td class="mono">' + esc(x.source) + (x.platform ? '<br><small>' + esc(x.platform) + '</small>' : '') + (x.country ? ' ' + flag(x.country) : '') + '</td>' +
           '<td class="mono"><small>' + vers + '</small></td><td class="mono"><small>' + esc(settingsText(x.options, x.mode)) + '</small></td>' +
-          '<td><small class="bad">' + esc(x.error) + '</small></td></tr>';
-      }).join('') || '<tr><td colspan="6" class="empty">No reports.</td></tr>';
+          '<td>' + sent + '<small class="bad">' + esc(x.error) + '</small>' + note + mail + '</td>' +
+          '<td><div class="rowacts"><button type="button" class="abtn small" data-fdetail="' + x.id + '">Details</button>' +
+          (x.manual ? '<button type="button" class="abtn small" data-fdone="' + x.id + '" data-to="' + (x.status === 'new' ? 'done' : 'new') + '">' + (x.status === 'new' ? 'Mark done' : 'Mark new') + '</button>' : '') + '</div></td></tr>';
+      }).join('') || '<tr><td colspan="7" class="empty">' + (fmanual ? 'Nobody has sent a report by hand yet.' : 'No reports.') + '</td></tr>';
     }).catch(function () { });
   }
   $('frange').addEventListener('click', function (e) {
@@ -360,9 +369,77 @@
     var s = e.target.getAttribute('data-fsite');
     if (s) { fsite = s; loadFailures(); }
   });
+  $('fmanual').onchange = function () { fmanual = this.checked; loadFailures(); };
+  $('freports').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var done = b.getAttribute('data-fdone');
+    if (done) { api('reports/' + done + '?status=' + b.getAttribute('data-to'), { method: 'PUT' }).then(function () { loadFailures(); refresh(); }); return; }
+    var id = b.getAttribute('data-fdetail'), tr = b.closest('tr');
+    if (!id) return;
+    if (tr.nextElementSibling && tr.nextElementSibling.classList.contains('fdetail')) { tr.nextElementSibling.remove(); return; }
+    var x = flast[id] || {}, o = x.options || {};
+    var rows = [['When', new Date(x.ts * 1000).toLocaleString()], ['Link', x.url], ['Site', x.site], ['From', x.source + (x.platform ? ' · ' + x.platform : '')],
+      ['Country', x.country ? country(x.country) : ''], ['App or extension', x.version], ['PC helper', x.helper], ['yt-dlp', x.ytdlp], ['Video or audio', x.mode],
+      ['Settings', Object.keys(o).map(function (k) { return k + ': ' + o[k]; }).join(', ')], ['Error', x.error], ['Note', x.note], ['Reply to', x.email]]
+      .filter(function (p) { return p[1]; });
+    var d = document.createElement('tr'); d.className = 'fdetail';
+    d.innerHTML = '<td colspan="7"><dl class="kv">' + rows.map(function (p) { return '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>'; }).join('') + '</dl>' +
+      (x.log ? '<div class="label" style="margin:8px 0 4px">Log</div><pre class="log">' + esc(x.log) + '</pre>' : '') + '</td>';
+    tr.after(d);
+  });
   $('clearreports').onclick = function () {
     if (!confirm(fsite ? 'Clear the reports for ' + fsite + '?' : 'Clear every failure report?')) return;
     api('reports' + (fsite ? '?site=' + encodeURIComponent(fsite) : ''), { method: 'DELETE' }).then(function () { fsite = null; loadFailures(); });
+  };
+
+  // Support inbox: messages from the public Support page ------------------------------------
+
+  var sustatus = 'new', sutimer = null;
+  var SUSOURCE = { website: 'Website', app: 'Android app', extension: 'Extension' };
+  function loadSupport() {
+    var q = $('ssearch').value.trim();
+    api('support?status=' + sustatus + (q ? '&q=' + encodeURIComponent(q) : '')).then(function (r) {
+      var c = r.counts || {}, cats = r.categories || {};
+      $('sutiles').innerHTML = tile('New', c.new || 0, (c.new || 0) > 0) + tile('Open', c.open || 0) + tile('Done', c.done || 0);
+      badge('nav-support', c.new ? String(c.new) : '');
+      $('sulist').innerHTML = r.items.map(function (x) {
+        var who = [x.name ? esc(x.name) : '<span class="sub">No name</span>', x.email ? '<a href="mailto:' + esc(x.email) + '?subject=' + encodeURIComponent('Re: your message to Haul') + '">' + esc(x.email) + '</a>' : '<span class="sub">no email, can\'t reply</span>'].join(' · ');
+        var meta = [cats[x.category] || x.category, SUSOURCE[x.source] || x.source, x.version ? 'v' + x.version : '', x.platform || '', x.country ? flag(x.country) + ' ' + country(x.country) : ''].filter(Boolean).map(esc).join(' · ');
+        var acts = ['new', 'open', 'done'].filter(function (s) { return s !== x.status; }).map(function (s) {
+          return '<button type="button" class="abtn small" data-sid="' + x.id + '" data-st="' + s + '">' + { new: 'Mark new', open: 'Mark open', done: 'Mark done' }[s] + '</button>';
+        }).join('');
+        return '<div class="card msg' + (x.status === 'new' ? ' fresh' : '') + '"><div class="chead"><div><b>' + who + '</b><div class="sub small">' + meta + '</div></div>' +
+          '<span class="label" title="' + esc(new Date(x.ts * 1000).toLocaleString()) + '">' + esc(when(x.ts)) + '</span></div>' +
+          '<p class="msgtext">' + esc(x.message) + '</p>' +
+          (x.link ? '<p class="small"><a href="' + esc(x.link) + '" target="_blank" rel="noopener noreferrer">' + esc(x.link) + '</a></p>' : '') +
+          '<textarea class="search" data-snote="' + x.id + '" rows="2" placeholder="Private note (only admins see it)" aria-label="Private note">' + esc(x.note || '') + '</textarea>' +
+          '<div class="rowacts">' + acts + '<button type="button" class="abtn small danger" data-sdel="' + x.id + '">Delete</button></div></div>';
+      }).join('') || '<div class="card"><p class="empty">' + (q ? 'Nothing matches that search.' : sustatus === 'new' ? 'No new messages.' : 'No messages here.') + '</p></div>';
+    }).catch(function () { });
+  }
+  $('sstatus').addEventListener('click', function (e) {
+    if (!e.target.hasAttribute('data-st')) return;
+    sustatus = e.target.getAttribute('data-st');
+    [].forEach.call(this.children, function (b) { b.setAttribute('aria-checked', String(b === e.target)); });
+    loadSupport();
+  });
+  $('ssearch').oninput = function () { clearTimeout(sutimer); sutimer = setTimeout(loadSupport, 300); };
+  $('sulist').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-sdel')) {
+      if (!confirm('Delete this message?')) return;
+      api('support/' + b.getAttribute('data-sdel'), { method: 'DELETE' }).then(function () { loadSupport(); refresh(); });
+    } else if (b.hasAttribute('data-sid')) {
+      api('support/' + b.getAttribute('data-sid'), { method: 'PUT', body: { status: b.getAttribute('data-st') } }).then(function () { loadSupport(); refresh(); });
+    }
+  });
+  $('sulist').addEventListener('change', function (e) {
+    var id = e.target.getAttribute('data-snote');
+    if (id) api('support/' + id, { method: 'PUT', body: { note: e.target.value } }).catch(function () { });
+  });
+  $('cleardone').onclick = function () {
+    if (!confirm('Delete every message marked Done?')) return;
+    api('support', { method: 'DELETE' }).then(loadSupport);
   };
 
   // Server --------------------------------------------------------------------------------
@@ -835,8 +912,65 @@
     }).join('') || '<tr><td colspan="7" class="empty">' + (q ? 'No country matches.' : 'No visits or downloads yet.') + '</td></tr>';
     return known;
   }
+  // App and extension usage (anonymous pings; see usage.py) ---------------------------------
+
+  var usrc = '';
+  function rateRow(label, n, failed) {
+    var p = n ? failed / n * 100 : 0;
+    return '<tr><td>' + label + '</td><td class="num mono">' + num(n) + '</td><td class="num mono">' + (failed ? '<span class="bad">' + num(failed) + '</span>' : '0') + '</td>' +
+      '<td><span class="rate"><i class="' + (p >= 30 ? 'bad' : 'warn') + '" style="width:' + p + '%"></i></span><span class="mono small">' + (p >= 10 || !p ? Math.round(p) : p.toFixed(1)) + '%</span></td></tr>';
+  }
+  function loadUsage() {
+    api('usage?days=' + sdays + (scountry ? '&country=' + encodeURIComponent(scountry) : '') + (usrc ? '&source=' + usrc : '')).then(function (u) {
+      var A = u.active || {}, D = u.downloads || {}, B = u.before || {};
+      var period = sdays === 1 ? 'yesterday' : 'the ' + sdays + ' days before';
+      $('utiles').innerHTML = vtile('Active today', num(A.day), '', 'Installs opened today') +
+        vtile('Active this week', num(A.week), '', 'Installs opened in the last 7 days') +
+        vtile('Active this month', num(A.month), '', 'Installs opened in the last 30 days') +
+        vtile('Active in range', num(A.range), change(A.range, B.active), 'Compared with ' + period + '.') +
+        vtile('New installs', num(u.new), change(u.new, B.new), 'First ping in the range. Compared with ' + period + '.') +
+        (usrc ? '' : vtile('App / extension', num(A.app) + ' / ' + num(A.extension), '', 'Active in the range')) +
+        vtile('Downloads', num(D.total)) +
+        vtile('Failure rate', (D.total ? Math.round(D.failed / D.total * 100) : 0) + '%', '', num(D.failed) + ' failed');
+      var s = u.series || [];
+      bars('uchart', s, [['active', 'c-visitors'], ['new', 'c-android']], { aria: 'Active installs per day', label: function (x) { return shortDay(x.day); },
+        tip: function (x) { return x.day + ': ' + x.active + ' active, ' + x.new + ' new'; } });
+      $('usum').textContent = num(A.range) + ' active';
+      bars('udchart', s, [['ok', 'b-ok'], ['failed', 'b-bad']], { stack: true, aria: 'App and extension downloads per day', label: function (x) { return shortDay(x.day); },
+        tip: function (x) { return x.day + ': ' + (x.ok + x.failed) + ' downloads, ' + x.failed + ' failed'; } });
+      $('udsum').textContent = num(D.total) + ' downloads';
+      $('usitecount').textContent = (u.sites || []).length ? (u.sites.length + (u.sites.length === 1 ? ' site' : ' sites')) : '';
+      $('usites').tBodies[0].innerHTML = (u.sites || []).map(function (x) { return rateRow('<span class="mono">' + esc(x.site) + '</span>', x.n, x.failed); }).join('') ||
+        '<tr><td colspan="4" class="empty">No downloads counted yet. Installs send their numbers when they\'re opened.</td></tr>';
+      var V = function (x) { return esc(x.key || 'Unknown'); };
+      barlist('uversions', (u.versions || []).map(function (x) { return { key: (x.source === 'app' ? 'App ' : 'Extension ') + (x.key.split(' ')[1] || '?'), n: x.n }; }), V, 'Nothing yet.');
+      barlist('ulast', u.last_open || [], V, 'Nothing yet.');
+      barlist('uos', u.os || [], V, 'Nothing yet.');
+      barlist('umodels', u.models || [], V, usrc === 'extension' ? 'Only the app sends a phone model.' : 'Nothing yet.');
+      barlist('ucpus', u.cpus || [], V, 'Nothing yet.');
+      barlist('ubrowsers', u.browsers || [], V, usrc === 'app' ? 'Only the extension sends a browser.' : 'Nothing yet.');
+      barlist('ukinds', (u.kinds || []).map(function (x) { return { key: x.key, n: x.n, failed: x.failed }; }), function (x) {
+        return esc(x.key.charAt(0).toUpperCase() + x.key.slice(1)) + (x.failed ? ' <small class="bad">' + num(x.failed) + ' failed</small>' : ''); }, 'Nothing yet.');
+      barlist('uquality', u.qualities || [], V, 'Nothing yet.');
+      $('ucountrycard').classList.toggle('hidden', !!scountry);
+      if (!scountry) barlist('ucountries', u.countries || [], function (x) { return flag(x.key) + ' ' + esc(country(x.key)); }, 'Nothing yet.');
+      $('uhelpers').innerHTML = (u.helpers || []).length ? '<span class="label">PC helper versions:</span> ' + u.helpers.map(function (x) { return '<span class="chip">' + esc(x.key) + ' <b>' + x.n + '</b></span>'; }).join('') : '';
+    }).catch(function () { });
+  }
+  $('usource').addEventListener('click', function (e) {
+    if (!e.target.hasAttribute('data-src')) return;
+    usrc = e.target.getAttribute('data-src');
+    [].forEach.call(this.children, function (b) { b.setAttribute('aria-checked', String(b === e.target)); });
+    loadUsage();
+  });
+  $('clearusage').onclick = function () {
+    if (!confirm('Delete all app and extension usage stats? Installs start counting again from their next ping.')) return;
+    api('usage', { method: 'DELETE' }).then(loadUsage);
+  };
+
   function loadStats() {
     renderFilter();
+    loadUsage();
     api('stats?days=' + sdays + (scountry ? '&country=' + encodeURIComponent(scountry) : '')).then(function (r) {
       slast = r;
       var v = r.visits || {}, T = v.totals || {}, B = v.before || {}, period = sdays === 1 ? 'yesterday' : 'the ' + sdays + ' days before';
@@ -964,7 +1098,7 @@
       var a = s.alerts, g = $('f-alerts');
       ['telegram_chat', 'smtp_host', 'smtp_port', 'smtp_user', 'email_from', 'email_name', 'email_to'].forEach(function (k) { g[k].value = a[k] || ''; });
       g.smtp_security.value = a.smtp_security || 'starttls';
-      ['cookies', 'disk', 'failures', 'updates'].forEach(function (k) { g[k].checked = !!a[k]; });
+      ['cookies', 'disk', 'failures', 'updates', 'support'].forEach(function (k) { g[k].checked = a[k] !== false; });
       g.telegram_token.value = ''; g.smtp_password.value = '';
       g.telegram_token.placeholder = a.telegram_token ? 'Leave blank to keep current (' + a.telegram_token_hint + ')' : '123456:ABC…';
       g.smtp_password.placeholder = a.smtp_password ? 'Leave blank to keep current (' + a.smtp_password_hint + ')' : '';
@@ -1027,7 +1161,7 @@
     var body = {};
     ['telegram_chat', 'smtp_host', 'smtp_user', 'email_from', 'email_name', 'email_to', 'smtp_security'].forEach(function (k) { body[k] = g[k].value; });
     body.smtp_port = parseInt(g.smtp_port.value, 10) || ({ ssl: 465, none: 25 }[g.smtp_security.value] || 587);
-    ['cookies', 'disk', 'failures', 'updates'].forEach(function (k) { body[k] = g[k].checked; });
+    ['cookies', 'disk', 'failures', 'updates', 'support'].forEach(function (k) { body[k] = g[k].checked; });
     if (g.telegram_token.value) body.telegram_token = g.telegram_token.value;
     if (g.smtp_password.value) body.smtp_password = g.smtp_password.value;
     return body;

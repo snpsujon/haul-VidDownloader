@@ -282,7 +282,7 @@ async def robots(request: Request):
 @router.get("/sitemap.xml")
 async def sitemap(request: Request):
     base = base_url(request)
-    paths = ["", *PAGES, "sites", "helper", "about", "privacy", "terms", "copyright", "contact"]
+    paths = ["", *PAGES, "sites", "helper", "about", "privacy", "terms", "copyright", "contact", "support"]
     urls = "".join(f"<url><loc>{_e(base)}/{p}</loc></url>" for p in paths)
     return Response(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
                     media_type="application/xml")

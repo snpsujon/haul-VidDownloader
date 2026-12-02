@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support · Haul</title>
+<meta name="description" content="Ask a question, report a problem or suggest an idea for Haul. No account needed.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <a class="mark" href="./">haul<span>.</span></a>
+    <nav class="nav"><a href="./">Downloader</a></nav>
+  </div>
+  <article class="doc">
+  <h1>Support</h1>
+  <p>Something not working, a question, or an idea? Send us a message. You don't need an account, and your name and email are optional. Leave an email if you'd like an answer.</p>
+  <p class="small-note">If a download failed in the app or extension, the quickest way is <b>Send report</b> on the failed download: it includes the error for us.</p>
+
+  <form id="supportform" class="supportform" novalidate>
+    <label for="s-category">What's it about?</label>
+    <select id="s-category" name="category" required>
+      <option value="problem">A download doesn't work</option>
+      <option value="app">Android app</option>
+      <option value="extension">Browser extension or PC helper</option>
+      <option value="idea">Idea or feature request</option>
+      <option value="copyright">Copyright or takedown</option>
+      <option value="privacy">Privacy or data request</option>
+      <option value="other" selected>Something else</option>
+    </select>
+
+    <div id="s-linkrow">
+      <label for="s-link">Link that didn't work <span class="opt">optional</span></label>
+      <input id="s-link" name="link" type="url" inputmode="url" maxlength="2000" placeholder="https://">
+    </div>
+
+    <label for="s-message">Message</label>
+    <textarea id="s-message" name="message" rows="7" maxlength="5000" required placeholder="What happened, and what did you expect? For a download, say which app or browser you used."></textarea>
+    <div class="counter"><span id="s-count">0</span> / 5000</div>
+
+    <div class="two">
+      <div>
+        <label for="s-name">Name <span class="opt">optional</span></label>
+        <input id="s-name" name="name" type="text" maxlength="80" autocomplete="name">
+      </div>
+      <div>
+        <label for="s-email">Email <span class="opt">optional, for a reply</span></label>
+        <input id="s-email" name="email" type="email" maxlength="200" autocomplete="email">
+      </div>
+    </div>
+
+    <!-- Spam trap: people never see this field. -->
+    <div class="hp" aria-hidden="true"><label for="s-website">Website</label><input id="s-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+
+    <p class="small-note">We use your message only to help you, as described in the <a href="privacy">privacy policy</a>.</p>
+    <button class="btn" type="submit" id="s-send">Send message</button>
+    <div class="formhint" id="s-hint" role="status" aria-live="polite"></div>
+  </form>
+  <div class="notice hidden" id="s-done" role="status" tabindex="-1">
+    <b>Thanks, we got your message.</b> <span id="s-donetext"></span>
+    <p style="margin:10px 0 0"><button type="button" class="linkbtn" id="s-again">Send another message</button></p>
+  </div>
+  </article>
+  <footer>
+    <nav class="flinks"><a href="about">About</a><a href="helper">PC helper</a><a href="privacy">Privacy</a><a href="terms">Terms</a><a href="copyright">Copyright</a><a href="contact">Contact</a><a href="support">Support</a></nav>
+    <p>Download only content you own, content in the public domain, or content you have permission to save.</p>
+  </footer>
+</div>
+<script src="pages.js"></script>
+<script src="site.js"></script>
+<script src="support.js"></script>
+</body>
+</html>
