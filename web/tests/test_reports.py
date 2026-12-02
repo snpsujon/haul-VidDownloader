@@ -22,6 +22,7 @@ def test_reports_grouped_by_site(client, monkeypatch):
     assert client.post("/api/reports", json={"source": "hacker", "url": "https://x.com", "error": "x"}).status_code == 422
 
     h = _admin(client, monkeypatch)
+    client.cookies.clear()          # signed out: no cookie, no token
     assert client.get("/api/admin/reports").status_code == 401
     s = client.get("/api/admin/reports?days=7", headers=h).json()
     assert s["total"] == 4

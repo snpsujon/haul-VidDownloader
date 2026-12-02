@@ -30,3 +30,23 @@
     }
   }).catch(function () { });
 })();
+
+// Page view for the visitor numbers on the admin Stats page. No cookies and nothing stored in
+// the browser; the server keeps no IP address (see the privacy page).
+(function () {
+  try {
+    if (navigator.webdriver || document.visibilityState === 'prerender') return;
+    var send = function () {
+      var body = JSON.stringify({ p: location.pathname, u: location.href, r: document.referrer || null,
+        l: navigator.language || null, t: (navigator.maxTouchPoints || 0) > 1 });
+      var url = new URL('api/pv', document.baseURI).href;
+      if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }))) return;
+      fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () { });
+    };
+    if (document.visibilityState === 'hidden') {
+      document.addEventListener('visibilitychange', function once() {
+        if (document.visibilityState === 'visible') { document.removeEventListener('visibilitychange', once); send(); }
+      });
+    } else send();
+  } catch (e) { }
+})();

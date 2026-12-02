@@ -11,12 +11,12 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field, model_validator
 
-from . import config, cookies, engine, media, security, settings, store, upkeep
+from . import config, cookies, engine, geo, media, security, settings, store, upkeep, visits
 from .jobs import FINAL, JobManager, LimitReached
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -29,7 +29,9 @@ async def lifespan(app: FastAPI):
     app.state.jobs = JobManager(config.DATA_DIR)
     app.state.info_cache = {}
     upkeep.start(app.state.jobs)
+    geo.start()
     yield
+    geo.stop()
     upkeep.stop()
     app.state.jobs.shutdown()
     store.close()
@@ -91,12 +93,13 @@ def client_ip(request: Request) -> str:
 
 
 def client_country(request: Request) -> str | None:
-    """Two-letter country from the proxy in front (Cloudflare sends CF-IPCountry), for stats."""
+    """Two-letter country for stats: from the proxy in front (Cloudflare sends CF-IPCountry) when
+    it says, otherwise from the country database (see geo.py)."""
     for h in ("cf-ipcountry", "x-country-code", "x-geo-country"):
         v = (request.headers.get(h) or "").strip().upper()
         if len(v) == 2 and v.isalpha() and v not in ("XX", "T1"):
             return v
-    return None
+    return geo.country(client_ip(request))
 
 
 def check_visitor(request: Request) -> None:
@@ -460,6 +463,29 @@ async def delete_job(job_id: str, who: str = Depends(require_key)):
 
 
 # Other routers and the website --------------------------------------------------------------
+
+class PageView(BaseModel):
+    p: str = Field("/", max_length=500, description="The page's path")
+    u: str | None = Field(None, max_length=2000, description="The page's full address, for utm_source tags")
+    r: str | None = Field(None, max_length=2000, description="document.referrer")
+    l: str | None = Field(None, max_length=40, description="The browser's language")
+    t: bool = Field(False, description="A touch screen (tells iPads from Macs)")
+
+
+@app.post("/api/pv", status_code=204, include_in_schema=False)
+async def page_view(body: PageView, request: Request):
+    """A page view from site.js, for the visitor numbers on the admin Stats page. Stores no IP
+    address or cookie (see visits.py)."""
+    if request.headers.get("sec-purpose", "").startswith("prefetch") or request.headers.get("purpose") == "prefetch":
+        return Response(status_code=204)
+    ip = client_ip(request)
+    if not settings.banned(ip):
+        h = request.headers
+        await run_in_threadpool(visits.record, ip, h.get("user-agent") or "", body.p, body.r, body.u, h.get("host"),
+                                client_country(request), body.l or h.get("accept-language"), h.get("sec-ch-ua-platform"),
+                                h.get("sec-ch-ua-mobile"), body.t)
+    return Response(status_code=204)
+
 
 from . import admin, legacy, pair, releases, reports, seo  # noqa: E402  (they import names from this module)
 

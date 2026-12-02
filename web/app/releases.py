@@ -186,11 +186,21 @@ def _send(path: Path, name: str | None = None):
     return FileResponse(path, filename=name or path.name, media_type=media)
 
 
+def from_app(request: Request) -> bool:
+    """True when the Haul app itself fetches the APK to update (its downloader has Android's
+    "Dalvik/..." user agent, or says X-Haul-Client: app), not a person on the website."""
+    ua = request.headers.get("user-agent") or ""
+    return ua.startswith("Dalvik/") or (request.headers.get("x-haul-client") or "").lower().startswith("app")
+
+
 def _count(request: Request, kind: str, detail: str | None = None) -> None:
-    """Counts a download for the Stats page. Resumed pieces of the same download don't count."""
+    """Counts a download for the Stats page. Resumed pieces of the same download don't count.
+    An APK the app downloads to update itself counts as "update" instead of "android"."""
     rng = request.headers.get("range", "")
     if rng and not rng.replace(" ", "").startswith("bytes=0-"):
         return
+    if kind == "android" and from_app(request):
+        kind = "update"
     from .main import client_country, client_ip
     log_store.log_install(kind, detail, client_ip(request), client_country(request))
 

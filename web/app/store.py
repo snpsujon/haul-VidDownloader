@@ -56,6 +56,8 @@ def init() -> None:
         _conn.execute("CREATE INDEX IF NOT EXISTS requests_ip ON requests(ip, ts)")
         _conn.execute("DELETE FROM installs WHERE ts < ?", (time.time() - 365 * 86400,))
         _conn.execute("DELETE FROM requests WHERE ts < ?", (time.time() - config.LOG_DAYS * 86400,))
+        from . import visits
+        visits.init(_conn)
         _conn.commit()
 
 
@@ -205,39 +207,84 @@ def _since(days: int) -> float:
     return time.mktime(time.localtime(time.time() - (days - 1) * 86400)[:3] + (0, 0, 0, 0, 0, -1))
 
 
-def stats_report(days: int = 30) -> dict:
-    """Everything on the Stats page for the last days."""
+def _country_where(country: str | None) -> tuple[str, list]:
+    if country == "??":
+        return " AND (country IS NULL OR country = '')", []
+    if country:
+        return " AND country = ?", [country]
+    return "", []
+
+
+def stats_report(days: int = 30, country: str | None = None) -> dict:
+    """Downloads and installs on the Stats page for the last days, optionally for one country
+    ("??" for unknown)."""
     if _conn is None:
         return {}
     start = _since(days)
+    cw, ca = _country_where(country)
     with _lock:
         c = _conn.execute
         sites = [dict(r) for r in c(
             "SELECT COALESCE(site, '?') AS site, COUNT(*) AS n, SUM(status = 'error') AS failed, COALESCE(SUM(size), 0) AS bytes "
-            "FROM requests WHERE ts >= ? GROUP BY site ORDER BY n DESC LIMIT 15", (start,)).fetchall()]
+            "FROM requests WHERE ts >= ?" + cw + " GROUP BY site ORDER BY n DESC LIMIT 15", (start, *ca)).fetchall()]
         countries = [dict(r) for r in c(
             "SELECT COALESCE(country, '') AS country, COUNT(*) AS n, COUNT(DISTINCT ip) AS people "
-            "FROM requests WHERE ts >= ? GROUP BY COALESCE(country, '') ORDER BY n DESC LIMIT 15", (start,)).fetchall()]
+            "FROM requests WHERE ts >= ? GROUP BY COALESCE(country, '') ORDER BY n DESC LIMIT 250", (start,)).fetchall()]
+        install_countries = [dict(r) for r in c(
+            "SELECT COALESCE(country, '') AS country, SUM(kind != 'update') AS n, SUM(kind = 'update') AS updates FROM installs "
+            "WHERE ts >= ? GROUP BY COALESCE(country, '') ORDER BY n DESC LIMIT 250", (start,)).fetchall()]
         sources = [dict(r) for r in c(
-            "SELECT COALESCE(source, '?') AS source, COUNT(*) AS n FROM requests WHERE ts >= ? GROUP BY source ORDER BY n DESC",
-            (start,)).fetchall()]
+            "SELECT COALESCE(source, '?') AS source, COUNT(*) AS n FROM requests WHERE ts >= ?" + cw + " GROUP BY source ORDER BY n DESC",
+            (start, *ca)).fetchall()]
         kinds = [dict(r) for r in c(
-            "SELECT COALESCE(kind, '?') AS kind, COUNT(*) AS n FROM requests WHERE ts >= ? GROUP BY kind ORDER BY n DESC",
-            (start,)).fetchall()]
+            "SELECT COALESCE(kind, '?') AS kind, COUNT(*) AS n FROM requests WHERE ts >= ?" + cw + " GROUP BY kind ORDER BY n DESC",
+            (start, *ca)).fetchall()]
+        status = {r["status"] or "?": r["n"] for r in c(
+            "SELECT status, COUNT(*) AS n FROM requests WHERE ts >= ?" + cw + " GROUP BY status", (start, *ca)).fetchall()}
+        dl = c("SELECT COUNT(*) AS n, COUNT(DISTINCT ip) AS people, COALESCE(SUM(size), 0) AS bytes FROM requests WHERE ts >= ?" + cw,
+               (start, *ca)).fetchone()
+        dl_daily = {r["day"]: dict(r) for r in c(
+            "SELECT date(ts, 'unixepoch', 'localtime') AS day, COUNT(*) AS n, SUM(status = 'error') AS failed FROM requests "
+            "WHERE ts >= ?" + cw + " GROUP BY day", (start, *ca)).fetchall()}
         rows = c("SELECT date(ts, 'unixepoch', 'localtime') AS day, kind, COUNT(*) AS n FROM installs "
-                 "WHERE ts >= ? GROUP BY day, kind", (start,)).fetchall()
-        totals = {r["kind"]: r["n"] for r in c("SELECT kind, COUNT(*) AS n FROM installs WHERE ts >= ? GROUP BY kind", (start,)).fetchall()}
-        detail = [dict(r) for r in c("SELECT kind, COALESCE(detail, '') AS detail, COUNT(*) AS n FROM installs WHERE ts >= ? "
-                                     "GROUP BY kind, detail ORDER BY n DESC LIMIT 20", (start,)).fetchall()]
+                 "WHERE ts >= ?" + cw + " GROUP BY day, kind", (start, *ca)).fetchall()
+        totals = {r["kind"]: r["n"] for r in c("SELECT kind, COUNT(*) AS n FROM installs WHERE ts >= ?" + cw + " GROUP BY kind",
+                                               (start, *ca)).fetchall()}
+        detail = [dict(r) for r in c("SELECT kind, COALESCE(detail, '') AS detail, COUNT(*) AS n FROM installs WHERE ts >= ?" + cw +
+                                     " GROUP BY kind, detail ORDER BY n DESC LIMIT 20", (start, *ca)).fetchall()]
     by_day: dict[str, dict] = {}
     for r in rows:
         by_day.setdefault(r["day"], {})[r["kind"]] = r["n"]
-    daily = []
+    daily, downloads_daily = [], []
     for i in range(days):
         day = time.strftime("%Y-%m-%d", time.localtime(start + i * 86400 + 3600))
-        daily.append({"day": day, **{k: by_day.get(day, {}).get(k, 0) for k in ("android", "extension", "helper")}})
-    return {"days": days, "sites": sites, "countries": countries, "sources": sources, "kinds": kinds,
+        daily.append({"day": day, **{k: by_day.get(day, {}).get(k, 0) for k in ("android", "update", "extension", "helper")}})
+        d = dl_daily.get(day) or {}
+        downloads_daily.append({"day": day, "n": d.get("n") or 0, "failed": d.get("failed") or 0})
+    return {"days": days, "country": country, "sites": sites, "countries": countries, "install_countries": install_countries,
+            "sources": sources, "kinds": kinds,
+            "downloads": {"total": dl["n"], "people": dl["people"], "bytes": dl["bytes"], "done": status.get("done", 0),
+                          "failed": status.get("error", 0), "daily": downloads_daily},
             "installs": {"daily": daily, "totals": totals, "detail": detail}}
+
+
+def backfill_countries(lookup) -> int:
+    """Fills in the country of logged downloads and installs that have an IP address but no
+    country, once the country database is there. Returns how many rows changed."""
+    if _conn is None:
+        return 0
+    changed = 0
+    with _lock:
+        for table in ("requests", "installs"):
+            ips = [r[0] for r in _conn.execute(f"SELECT DISTINCT ip FROM {table} WHERE ip IS NOT NULL AND ip != '' "
+                                               f"AND (country IS NULL OR country = '')").fetchall()]
+            for ip in ips:
+                code = lookup(ip)
+                if code:
+                    changed += _conn.execute(f"UPDATE {table} SET country = ? WHERE ip = ? AND (country IS NULL OR country = '')",
+                                             (code, ip)).rowcount
+        _conn.commit()
+    return changed
 
 
 # Notices: news the admin sends to the Android app, which polls for them.

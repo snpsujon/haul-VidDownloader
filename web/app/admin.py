@@ -2,42 +2,144 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
+import hashlib
+import hmac
 import io
+import json
+import os
 import secrets
 import shutil
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import config, cookies, engine, notify, reports, settings, store, upkeep
+from . import config, cookies, engine, geo, notify, reports, settings, store, upkeep, visits
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-_tokens: dict[str, float] = {}
 _fails: dict[str, list[float]] = {}
-TOKEN_HOURS = 12
+TOKEN_HOURS = 12           # "keep me signed in" off: until the browser closes, at most 12 hours
+REMEMBER_DAYS = 30         # "keep me signed in" on: 30 days on this device
+COOKIE = "haul_admin"
+COOKIE_PATH = "/api/admin"
+
+# Sign-ins are signed tokens, not a list in memory, so they survive a server restart or a
+# rebuild. The signing key is a random secret kept in the data folder, mixed with the admin
+# password: changing HAUL_ADMIN_PASSWORD signs everyone out. Signing out adds the token to a
+# small revoked list on disk until it would have expired anyway.
+_revoked: dict[str, float] = {}
+_revoked_mtime = 0.0
+
+
+def _secret() -> bytes:
+    path = config.DATA_DIR / "admin_secret"
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        key = secrets.token_bytes(32)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return path.read_bytes()
+        with os.fdopen(fd, "wb") as f:
+            f.write(key)
+        return key
+
+
+def _sign(payload: str) -> str:
+    key = hmac.new(_secret(), (config.ADMIN_PASSWORD or "").encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(hmac.new(key, payload.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+
+
+def _new_token(expires: int) -> str:
+    payload = f"v1.{expires}.{secrets.token_urlsafe(12)}"
+    return f"{payload}.{_sign(payload)}"
+
+
+def _revoked_path():
+    return config.DATA_DIR / "admin_revoked.json"
+
+
+def _load_revoked() -> None:
+    global _revoked, _revoked_mtime
+    path = _revoked_path()
+    try:
+        mtime = path.stat().st_mtime
+    except FileNotFoundError:
+        return
+    if mtime != _revoked_mtime:
+        try:
+            _revoked = {k: float(v) for k, v in json.loads(path.read_text()).items()}
+        except (ValueError, OSError, AttributeError):
+            _revoked = {}
+        _revoked_mtime = mtime
+
+
+def _revoke(token: str, expires: float) -> None:
+    global _revoked, _revoked_mtime
+    _load_revoked()
+    now = time.time()
+    _revoked = {k: v for k, v in _revoked.items() if v > now}
+    _revoked[hashlib.sha256(token.encode()).hexdigest()] = expires
+    path = _revoked_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(_revoked))
+    os.replace(tmp, path)
+    _revoked_mtime = path.stat().st_mtime
+
+
+def check_token(token: str | None) -> float | None:
+    """The token's expiry time if it is a valid, unexpired, not signed-out admin token."""
+    if not token or not config.ADMIN_PASSWORD:
+        return None
+    parts = token.split(".")
+    if len(parts) != 4 or parts[0] != "v1" or not parts[1].isdigit():
+        return None
+    if not hmac.compare_digest(_sign(".".join(parts[:3])), parts[3]):
+        return None
+    expires = float(parts[1])
+    if expires < time.time():
+        return None
+    _load_revoked()
+    if hashlib.sha256(token.encode()).hexdigest() in _revoked:
+        return None
+    return expires
+
+
+def _request_token(request: Request) -> tuple[str | None, bool]:
+    """The admin token sent with the request, and whether it came in the cookie."""
+    token = request.headers.get("x-admin-token") or request.query_params.get("admin_token")
+    if token:
+        return token, False
+    return request.cookies.get(COOKIE), True
 
 
 def require_admin(request: Request) -> None:
     if not config.ADMIN_PASSWORD:
         raise HTTPException(404, "The admin page is off. Set HAUL_ADMIN_PASSWORD to turn it on.")
-    token = request.headers.get("x-admin-token") or request.query_params.get("admin_token")
-    exp = _tokens.get(token or "")
-    if not exp or exp < time.time():
-        _tokens.pop(token or "", None)
+    token, from_cookie = _request_token(request)
+    if not check_token(token):
         raise HTTPException(401, "Sign in to the admin page again.")
+    # The browser sends the cookie on its own, so changes made with it must come from the admin
+    # page's own scripts (which add this header), not from a form on another site.
+    if from_cookie and request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-haul-admin") != "1":
+        raise HTTPException(403, "Reload the admin page and try again.")
 
 
 class Login(BaseModel):
     password: str
+    remember: bool = True
 
 
-@router.post("/login", summary="Get an admin token")
-async def login(body: Login, request: Request):
+@router.post("/login", summary="Sign in; sets the admin cookie and also returns the token")
+async def login(body: Login, request: Request, response: Response):
     if not config.ADMIN_PASSWORD:
         raise HTTPException(404, "The admin page is off. Set HAUL_ADMIN_PASSWORD to turn it on.")
     from .main import client_ip
@@ -51,14 +153,32 @@ async def login(body: Login, request: Request):
         await asyncio.sleep(1)
         raise HTTPException(401, "Wrong password.")
     _fails.pop(ip, None)
-    token = secrets.token_urlsafe(32)
-    _tokens[token] = now + TOKEN_HOURS * 3600
-    return {"token": token, "expires": _tokens[token]}
+    life = REMEMBER_DAYS * 86400 if body.remember else TOKEN_HOURS * 3600
+    expires = int(now + life)
+    token = _new_token(expires)
+    response.set_cookie(COOKIE, token, max_age=life if body.remember else None, path=COOKIE_PATH,
+                        httponly=True, samesite="strict", secure=request.url.scheme == "https")
+    return {"token": token, "expires": expires}
 
 
-@router.post("/logout", dependencies=[Depends(require_admin)])
-async def logout(request: Request):
-    _tokens.pop(request.headers.get("x-admin-token") or "", None)
+@router.get("/session", summary="Whether this browser is signed in")
+async def session(request: Request):
+    if not config.ADMIN_PASSWORD:
+        raise HTTPException(404, "The admin page is off. Set HAUL_ADMIN_PASSWORD to turn it on.")
+    expires = check_token(_request_token(request)[0])
+    if not expires:
+        raise HTTPException(401, "Sign in to the admin page again.")
+    return {"signed_in": True, "expires": expires}
+
+
+@router.post("/logout")
+async def logout(request: Request, response: Response):
+    token, _ = _request_token(request)
+    expires = check_token(token)
+    if token and expires:
+        _revoke(token, expires)
+    response.delete_cookie(COOKIE, path=COOKIE_PATH, httponly=True, samesite="strict",
+                           secure=request.url.scheme == "https")
     return {"ok": True}
 
 
@@ -347,8 +467,19 @@ async def remove_ban(ip: str):
 # Stats -------------------------------------------------------------------------------------
 
 @router.get("/stats", dependencies=[Depends(require_admin)], summary="Top sites, countries, sources and installs")
-async def stats(days: int = 30):
-    return store.stats_report(max(1, min(days, 365)))
+async def stats(days: int = 30, country: str | None = None):
+    days = max(1, min(days, 365))
+    country = (country or "").strip().upper()[:2] or None
+    if country and country != "??" and not country.isalpha():
+        raise HTTPException(400, "country is a two-letter code, or ?? for unknown.")
+    return {**await run_in_threadpool(store.stats_report, days, country),
+            "visits": await run_in_threadpool(visits.report, days, country),
+            "geo": geo.status(), "visit_stats": config.VISIT_STATS}
+
+
+@router.delete("/stats/visits", dependencies=[Depends(require_admin)], summary="Delete all website visit stats")
+async def clear_visits():
+    return {"deleted": await run_in_threadpool(visits.clear)}
 
 
 # Backup ------------------------------------------------------------------------------------

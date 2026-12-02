@@ -26,6 +26,7 @@
       <input id="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required>
       <button class="btn" type="submit">Sign in</button>
     </form>
+    <label class="check" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="remember" checked> Keep me signed in on this device for 30 days</label>
     <div class="hint" id="loginhint"></div>
   </div>
 
@@ -77,23 +78,66 @@
 
       </section>
       <section class="page hidden" data-page="stats">
-        <header class="phead"><h1>Stats</h1><p class="sub">Where downloads come from, and how many people get the app, extension and helper.</p></header>
-    <div class="chead" style="margin-bottom:12px"><span></span>
-      <div class="seg small" role="radiogroup" aria-label="Days shown" id="srange"><button type="button" data-days="7">7 days</button><button type="button" data-days="30" aria-checked="true">30 days</button><button type="button" data-days="90">90 days</button></div></div>
+        <header class="phead"><h1>Stats</h1><p class="sub">Who visits the website, where they come from and what they use, plus downloads and installs. Click a country to see everything for that country.</p></header>
+    <div class="chead stickybar" style="margin-bottom:12px"><span class="cacts" id="sfilter"></span>
+      <span class="cacts">
+        <button class="abtn" id="sexport" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Export CSV</button>
+        <div class="seg small" role="radiogroup" aria-label="Days shown" id="srange"><button type="button" data-days="1">Today</button><button type="button" data-days="7">7 days</button><button type="button" data-days="30" aria-checked="true">30 days</button><button type="button" data-days="90">90 days</button><button type="button" data-days="365">12 months</button></div>
+      </span></div>
+    <div class="alert warn hidden" id="snote"></div>
+    <h2 class="sechead">Website visitors</h2>
+    <div class="tiles" id="vtiles"></div>
+    <div class="card">
+      <div class="chead"><div class="label" id="vchartlabel">Visitors and page views per day</div><span class="label" id="vsum"></span></div>
+      <div id="vchart" class="chart"></div>
+      <div class="legend"><span><i class="c-views"></i>Page views</span><span><i class="c-visitors"></i>Visitors</span><span></span></div>
+    </div>
+    <div class="card" id="ccard">
+      <div class="chead"><div class="label">Countries</div><span class="label" id="ccount"></span></div>
+      <input id="csearch" class="search" type="search" placeholder="Find a country" aria-label="Find a country">
+      <div class="tablewrap"><table class="t click" id="ctable"><thead><tr><th>Country</th><th class="num">Visitors</th><th class="num">Page views</th><th class="num">Downloads</th><th class="num">Installs</th><th class="num">App updates</th><th style="width:24%">Share of visitors</th></tr></thead><tbody></tbody></table></div>
+      <p class="sub small" id="cnote"></p>
+    </div>
+    <div class="cols2">
+      <div class="card"><div class="chead" style="margin-bottom:10px"><div class="label">Top pages</div><span class="label">visitors · views</span></div><div class="barlist" id="vpages"></div></div>
+      <div class="card"><div class="chead" style="margin-bottom:10px"><div class="label">Where visitors come from</div><span class="label">visitors · views</span></div><div class="barlist" id="vrefs"></div></div>
+    </div>
+    <div class="cols2">
+      <div class="card"><div class="label" style="margin-bottom:10px">Devices</div><div class="barlist" id="vdevices"></div></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">Operating systems</div><div class="barlist" id="vos"></div></div>
+    </div>
+    <div class="cols2">
+      <div class="card"><div class="label" style="margin-bottom:10px">Browsers</div><div class="barlist" id="vbrowsers"></div></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">Languages</div><div class="barlist" id="vlangs"></div></div>
+    </div>
+    <div class="cols2">
+      <div class="card"><div class="chead"><div class="label">Busiest hours</div><span class="label" id="vtz"></span></div><div id="vhours" class="chart"></div></div>
+      <div class="card"><div class="chead" style="margin-bottom:10px"><div class="label">First page of a visit</div><span class="label">visitors · views</span></div><div class="barlist" id="ventry"></div></div>
+    </div>
+
+    <h2 class="sechead">Downloads and installs</h2>
     <div class="tiles" id="stiles"></div>
     <div class="card">
-      <div class="chead"><div class="label">App, extension and helper downloads per day</div><span class="label" id="isum"></span></div>
+      <div class="chead"><div class="label">Downloads per day</div><span class="label" id="dsum"></span></div>
+      <div id="dchart" class="chart"></div>
+      <div class="legend"><span><i class="ok"></i>Worked</span><span><i class="bad"></i>Failed</span><span></span></div>
+    </div>
+    <div class="card">
+      <div class="chead"><div class="label">App, app update, extension and helper downloads per day</div><span class="label" id="isum"></span></div>
       <div id="ichart" class="chart"></div>
-      <div class="legend"><span><i class="c-android"></i>Android app</span><span><i class="c-extension"></i>Extension</span><span><i class="c-helper"></i>PC helper</span><span></span></div>
+      <div class="legend"><span><i class="c-android"></i>Android app</span><span><i class="c-update"></i>App updates</span><span><i class="c-extension"></i>Extension</span><span><i class="c-helper"></i>PC helper</span><span></span></div>
       <div id="idetail" class="chips"></div>
     </div>
     <div class="cols2">
       <div class="card"><div class="label" style="margin-bottom:10px">Top sites</div><div class="barlist" id="ssites"></div></div>
-      <div class="card"><div class="label" style="margin-bottom:10px">Top countries</div><div class="barlist" id="scountries"></div><p class="sub small" id="cnote"></p></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">Where downloads start</div><div class="barlist" id="ssources"></div></div>
     </div>
     <div class="cols2">
-      <div class="card"><div class="label" style="margin-bottom:10px">Where downloads start</div><div class="barlist" id="ssources"></div></div>
       <div class="card"><div class="label" style="margin-bottom:10px">Video or audio</div><div class="barlist" id="skinds"></div></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">About these numbers</div>
+        <p class="sub small" style="margin:0">Visitors are counted without cookies and without keeping IP addresses: each person gets a daily code that can't be traced back to them, so someone who comes back on another day counts again. A visit is a run of page views less than 30 minutes apart. Bots and link previews are left out. Countries come from Cloudflare when it's in front, otherwise from the free DB-IP country database on this server (<a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>).</p>
+        <div class="cacts" style="margin-top:12px"><span class="label" id="geostatus"></span><button class="abtn danger" id="clearvisits" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete visit stats</button></div>
+      </div>
     </div>
       </section>
       <section class="page hidden" data-page="jobs">

@@ -217,6 +217,50 @@ def test_admin(client, monkeypatch):
     assert client.delete("/api/admin/cookies", headers=h).json()["present"] is False
 
 
+
+def test_admin_sign_in_survives_reload_and_restart(client, monkeypatch):
+    from app import admin
+    monkeypatch.setattr(config, "ADMIN_PASSWORD", "pw")
+    assert client.get("/api/admin/session").status_code == 401
+    r = client.post("/api/admin/login", json={"password": "pw", "remember": True})
+    assert r.status_code == 200
+    set_cookie = r.headers["set-cookie"].lower()
+    assert "haul_admin=" in set_cookie and "httponly" in set_cookie and "samesite=strict" in set_cookie
+    assert "max-age=2592000" in set_cookie and "path=/api/admin" in set_cookie
+    # A reload: the browser sends the cookie on its own, no token in the page.
+    assert client.get("/api/admin/session").json()["signed_in"] is True
+    assert client.get("/api/admin/overview").status_code == 200
+    # A server restart forgets everything in memory; the sign-in still holds.
+    monkeypatch.setattr(admin, "_revoked", {})
+    monkeypatch.setattr(admin, "_revoked_mtime", 0.0)
+    assert client.get("/api/admin/session").status_code == 200
+    # Changes sent with only the cookie need the admin page's own header.
+    assert client.delete("/api/admin/cookies").status_code == 403
+    assert client.delete("/api/admin/cookies", headers={"X-Haul-Admin": "1"}).status_code == 200
+    # Tampered or forged tokens don't work.
+    tok = r.json()["token"]
+    assert admin.check_token(tok)
+    assert not admin.check_token(tok[:-2] + ("aa" if not tok.endswith("aa") else "bb"))
+    later = tok.split(".")
+    later[1] = str(int(later[1]) + 10 ** 6)
+    assert not admin.check_token(".".join(later))
+    # Signing out ends it, even after a restart.
+    assert client.post("/api/admin/logout", headers={"X-Haul-Admin": "1"}).status_code == 200
+    assert client.get("/api/admin/session").status_code == 401
+    assert client.get("/api/admin/session", headers={"X-Admin-Token": tok}).status_code == 401
+    monkeypatch.setattr(admin, "_revoked", {})
+    monkeypatch.setattr(admin, "_revoked_mtime", 0.0)
+    assert not admin.check_token(tok)
+    # Without "keep me signed in" the cookie ends with the browser session.
+    r2 = client.post("/api/admin/login", json={"password": "pw", "remember": False})
+    assert "max-age" not in r2.headers["set-cookie"].lower()
+    assert admin.check_token(r2.json()["token"]) <= time.time() + admin.TOKEN_HOURS * 3600 + 1
+    # Changing the admin password signs everyone out.
+    monkeypatch.setattr(config, "ADMIN_PASSWORD", "new")
+    assert client.get("/api/admin/session").status_code == 401
+    client.cookies.clear()
+
+
 def test_file_is_removed_soon_after_it_is_sent(client, monkeypatch):
     job = wait_done(client, client.post("/api/jobs", json={"url": URL}).json()["id"])
     assert job["expires"] - job["finished"] == pytest.approx(config.FILE_TTL_MIN * 60, abs=1)
@@ -272,6 +316,7 @@ def test_releases_upload_and_downloads(client, monkeypatch):
     assert pub["helper"]["version"] == "1.0" and pub["files"][0]["title"] == "Guide"
     assert client.get("/files/evil name.pdf").content == b"PDF"
     assert client.post("/api/releases/files", files={"file": ("x", b"x")}).status_code in (404, 405)
+    client.cookies.clear()          # signed out: no cookie, no token
     assert client.post("/api/admin/releases/files", files={"file": ("x", b"x")}).status_code == 401
     client.delete("/api/admin/releases/helper", headers=h)
     assert client.get("/get/helper").status_code == 404
@@ -450,6 +495,7 @@ def test_upload_in_pieces_then_publish(client, monkeypatch):
     assert client.put("/api/admin/releases/uploads/not-an-id", headers=h, content=b"x").status_code == 404
     bad = client.post("/api/admin/releases/files", headers=h, data={"staged": json.dumps({"id": "0" * 32, "field": "file"})})
     assert bad.status_code == 400
+    client.cookies.clear()          # signed out: no cookie, no token
     assert client.put(f"/api/admin/releases/uploads/{'a' * 32}", content=b"x").status_code == 401
     client.delete("/api/admin/releases/android", headers=h)
 
@@ -493,6 +539,7 @@ def test_admin_log_pages_and_play(client, monkeypatch, tmp_path):
     f.write_bytes(b"0123456789")
     main.app.state.jobs.jobs["playme"] = SimpleNamespace(status="done", file=f)
     try:
+        client.cookies.clear()          # signed out: no cookie, no token
         assert client.get("/api/admin/jobs/playme/file").status_code == 401
         r = client.get("/api/admin/jobs/playme/file", headers={**h, "Range": "bytes=2-4"})
         assert r.status_code == 206 and r.content == b"234"
@@ -570,6 +617,7 @@ def test_other_files_many_and_retitle(client, monkeypatch):
     pub = {f["name"]: f for f in client.get("/api/releases").json()["files"]}
     assert pub["old.apk"]["title"] == "Version 1.0"
     assert client.patch("/api/admin/releases/files/nope", headers=h, json={"title": "x"}).status_code == 404
+    client.cookies.clear()          # signed out: no cookie, no token
     assert client.patch("/api/admin/releases/files/old.apk", json={"title": "x"}).status_code == 401
     for n in ("guide.pdf", "old.apk"):
         client.delete(f"/api/admin/releases/files/{n}", headers=h)
@@ -687,6 +735,7 @@ def test_backup_and_one_click_update(client, monkeypatch):
     assert json.loads(z.read("settings.json"))["site_name"] == "Backup test"
     z = zipfile.ZipFile(io.BytesIO(client.get("/api/admin/backup?releases=true", headers=h).content))
     assert "releases/files/guide.pdf" in z.namelist()
+    client.cookies.clear()          # signed out: no cookie, no token
     assert client.get("/api/admin/backup").status_code == 401
     assert not list(config.DATA_DIR.glob("haul-backup-*"))
     client.put("/api/admin/settings", headers=h, json={})
@@ -728,6 +777,7 @@ def test_smtp_settings_and_test_per_channel(client, monkeypatch):
 def test_app_notices(client, monkeypatch):
     h = admin_headers(client, monkeypatch)
     from app import store
+    client.cookies.clear()          # signed out: no cookie, no token
     assert client.post("/api/admin/notices", json={"title": "x", "body": "y"}).status_code == 401
     assert client.post("/api/admin/notices", headers=h, json={"title": "", "body": "y"}).status_code == 422
     assert client.post("/api/admin/notices", headers=h, json={"title": "x", "body": "y", "url": "javascript:alert(1)"}).status_code == 400

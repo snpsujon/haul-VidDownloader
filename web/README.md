@@ -89,9 +89,19 @@ All on the admin page, saved in `$HAUL_DATA_DIR/settings.json` (no restart neede
   visitor has the proxy's address. `CF-Connecting-IP` is used when it's there.
 - **Alerts:** Telegram (bot token + chat ID) and/or email (SMTP). Checked every 10 minutes; the
   same problem is sent again after 12 hours if it's still there.
-- **Stats:** top sites, countries (from Cloudflare's `CF-IPCountry`), where downloads start, and
-  app, extension and helper downloads per day. Store links go through `/get/extension/store/<store>`
-  so clicks are counted.
+- **Stats:** website visitors, visits and page views per day (or per hour for Today), with the
+  change from the period before; a countries table with visitors, page views, downloads and installs
+  for each (click one to see the whole page for that country); top pages, first pages, referrers,
+  devices, operating systems, browsers, languages and busiest hours; then downloads per day, top
+  sites, where downloads start, and app, extension and helper downloads per day. Export CSV saves
+  what's shown. Store links go through `/get/extension/store/<store>` so clicks are counted.
+  Visits are sent by `site.js` to `POST /api/pv` and stored without cookies or IP addresses: a
+  visitor is a hash of IP + user agent + a salt that changes daily and is then deleted, so people
+  are counted once a day and can't be followed across days. Bots are left out.
+  Countries come from Cloudflare's `CF-IPCountry` when it's there, otherwise from the free
+  [DB-IP](https://db-ip.com) country file (CC BY 4.0) that the server downloads into the data
+  folder and refreshes monthly; older downloads and installs get their country filled in once it's
+  there. The server needs to reach `download.db-ip.com` for this.
 - **Server:** "Update yt-dlp now" installs the newest yt-dlp and restarts when nothing is
   downloading; "Download backup" gives a zip of the data folder's settings, log, pairings, cookies
   and releases list (optionally the release files).
@@ -206,6 +216,10 @@ All optional, set as environment variables.
 | `HAUL_YOUTUBE_CLIENTS` | `tv,web_safari,mweb,android` | YouTube player clients to retry with when YouTube refuses. |
 | `HAUL_MAX_PLAYLIST_ITEMS` | `50` | Most videos one playlist download takes. |
 | `HAUL_LOG_DAYS` | `30` | Days the request log keeps rows. |
+| `HAUL_VISIT_STATS` | `1` | Count website visits for the Stats page. `0` turns it off. |
+| `HAUL_VISIT_DAYS` | `400` | Days visit stats are kept. |
+| `HAUL_GEOIP_UPDATE` | `1` | Download and refresh the DB-IP country file monthly. `0` turns it off. |
+| `HAUL_GEOIP_FILE` | (none) | Your own MaxMind-format country file (like GeoLite2-Country.mmdb) instead. |
 | `HAUL_MAX_UPLOAD_MB` | `1024` | Biggest file the admin can upload (APKs, extension, helper, other files). |
 | `HAUL_PUBLIC_URL` | from the request | The site's public address, used in download links. |
 | `HAUL_AUTO_UPDATE` | `1` | Update yt-dlp every night and re-check the YouTube cookies. `0` turns it off. |
@@ -338,6 +352,11 @@ to play it in a browser.
 `/api/admin/*`, with `X-Admin-Token` from `POST /api/admin/login {"password"}`: `overview`, `jobs`,
 `cookies` (GET, PUT `{"text"}`, DELETE, `POST cookies/check`), `requests` (+ `export`, DELETE),
 `files/clear`, `ytdlp/update`, `restart`. All listed in `/api/docs`.
+
+Signing in on the admin page sets a private `haul_admin` cookie (HttpOnly, SameSite=Strict), so a
+reload or a server restart keeps you signed in: 30 days with "Keep me signed in" ticked, otherwise
+until the browser closes (at most 12 hours). Sign out ends it; changing `HAUL_ADMIN_PASSWORD`
+signs everyone out. The signing key lives in the data folder as `admin_secret`.
 
 ### Old API
 

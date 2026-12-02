@@ -53,3 +53,11 @@ CONTACT_EMAIL = (os.environ.get("HAUL_CONTACT_EMAIL") or "").strip() or None
 MAX_UPLOAD_MB = _int("HAUL_MAX_UPLOAD_MB", 1024)
 # The site's public address, used in the app's update file. Taken from each request when unset.
 PUBLIC_URL = (os.environ.get("HAUL_PUBLIC_URL") or "").rstrip("/") or None
+# Country lookup for stats: a free DB-IP country file downloaded into the data folder and
+# refreshed monthly (HAUL_GEOIP_UPDATE=0 turns the download off), or your own MaxMind-format
+# file in HAUL_GEOIP_FILE. Cloudflare's CF-IPCountry header is used first when present.
+GEOIP_UPDATE = os.environ.get("HAUL_GEOIP_UPDATE", "1") == "1"
+GEOIP_FILE = os.environ.get("HAUL_GEOIP_FILE") or None
+# Website visit stats (no cookies, no IP addresses stored). HAUL_VISIT_STATS=0 turns them off.
+VISIT_STATS = os.environ.get("HAUL_VISIT_STATS", "1") == "1"
+VISIT_DAYS = _int("HAUL_VISIT_DAYS", 400)

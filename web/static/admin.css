@@ -230,3 +230,21 @@ p.empty{color:var(--low);font-size:14px;margin:0}
 .npreview b{display:block;font-size:14px;word-break:break-word}
 .npreview p{margin:2px 0 0;font-size:13px;color:var(--mid);line-height:18px;white-space:pre-wrap;word-break:break-word}
 table.t td.title .nbody{display:block;color:var(--mid);font-size:13px;margin:2px 0;white-space:pre-wrap}
+/* Stats */
+.sechead{font-family:'Bricolage Grotesque',sans-serif;font-size:20px;margin:28px 0 4px}
+.page > .sechead:first-of-type{margin-top:4px}
+.tile .delta{display:inline-block;margin-top:4px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--low)}
+.tile .delta.up{color:var(--ok)}.tile .delta.down{color:var(--bad)}
+.c-views{fill:color-mix(in srgb,var(--signal) 35%,transparent)}.c-visitors{fill:var(--signal)}
+.legend i.c-views{background:color-mix(in srgb,var(--signal) 35%,transparent)}.legend i.c-visitors{background:var(--signal)}
+.brow.two{grid-template-columns:minmax(110px,38%) 1fr 92px}
+.brow .mono small{color:var(--low);font-size:11px}
+table.t th.num,table.t td.num{text-align:right}
+table.t.click tbody tr[data-cc]{cursor:pointer}
+table.t.click tbody tr[data-cc]:hover td,table.t.click tbody tr[data-cc]:focus td{background:var(--s2)}
+table.t td .rate{width:calc(100% - 52px)}
+.mono.small{font-size:12px;color:var(--mid)}
+.chip.on{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--hi);border-color:var(--signal);padding:4px 6px 4px 12px}
+.chip.on button{border:0;background:var(--s2);color:var(--hi);width:22px;height:22px;border-radius:50%;cursor:pointer;font-size:14px;line-height:1}
+#vhours svg{height:130px}
+.c-update{fill:#2bb5c8}.legend i.c-update{background:#2bb5c8}

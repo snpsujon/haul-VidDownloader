@@ -1,8 +1,10 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var token = null, timer = null;
-  try { token = sessionStorage.getItem('haul.admin'); } catch (e) { }
+  // Signing in sets a private cookie the page's scripts can't read; the browser keeps it across
+  // reloads (and for 30 days with "Keep me signed in"), so only whether we're in is tracked here.
+  var signedIn = false, timer = null;
+  try { sessionStorage.removeItem('haul.admin'); } catch (e) { }   // left over from older versions
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -27,16 +29,15 @@
   function date(ts) { return ts ? new Date(ts * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : ''; }
   function show(id, on) { $(id).classList.toggle('hidden', !on); }
   function hint(id, msg, bad) { $(id).textContent = msg || ''; $(id).className = 'hint' + (bad ? ' bad' : ''); }
-  function setToken(t) { token = t; try { t ? sessionStorage.setItem('haul.admin', t) : sessionStorage.removeItem('haul.admin'); } catch (e) { } }
+  function setSignedIn(on) { signedIn = on; }
 
   function api(path, opts) {
     opts = opts || {};
-    var headers = { 'Content-Type': 'application/json' };
-    if (token) headers['X-Admin-Token'] = token;
-    return fetch('api/admin/' + path, { method: opts.method || 'GET', headers: headers, body: opts.body ? JSON.stringify(opts.body) : undefined })
+    var headers = { 'Content-Type': 'application/json', 'X-Haul-Admin': '1' };
+    return fetch('api/admin/' + path, { method: opts.method || 'GET', headers: headers, credentials: 'same-origin', body: opts.body ? JSON.stringify(opts.body) : undefined })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (d) {
-          if (r.status === 401 && path !== 'login') { setToken(null); screen('login'); }
+          if (r.status === 401 && path !== 'login') { setSignedIn(false); screen('login'); }
           if (r.status === 404 && /admin page is off/.test(d.detail || '')) screen('off');
           if (!r.ok) { var e = new Error(typeof d.detail === 'string' ? d.detail : 'Something went wrong (' + r.status + ').'); e.status = r.status; throw e; }
           return d;
@@ -65,7 +66,7 @@
       a.classList.toggle('on', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    if (token) {
+    if (signedIn) {
       if (page === 'stats') loadStats();
       if (page === 'notices') loadNotices();
       if (page === 'failures') loadFailures();
@@ -244,7 +245,7 @@
       var cls = j.status === 'done' ? 'ok' : j.status === 'error' ? 'bad' : '';
       var ready = j.status === 'done' && j.filename;
       var acts = (ready && isMedia(j.filename) ? '<button class="abtn primary" data-play="' + esc(j.id) + '" data-title="' + esc(j.title || j.filename) + '" data-name="' + esc(j.filename) + '">▶ Play</button>' : '') +
-        (ready ? '<a class="abtn" href="api/admin/jobs/' + encodeURIComponent(j.id) + '/file?admin_token=' + encodeURIComponent(token) + '" target="_blank" rel="noopener">Open</a>' : '') +
+        (ready ? '<a class="abtn" href="api/admin/jobs/' + encodeURIComponent(j.id) + '/file" target="_blank" rel="noopener">Open</a>' : '') +
         '<button class="abtn danger" data-kill="' + esc(j.id) + '">' + (j.status === 'running' || j.status === 'queued' ? 'Cancel' : 'Delete') + '</button>';
       return '<tr><td class="title"><b>' + esc(j.title || j.url) + '</b><a href="' + esc(j.url) + '" target="_blank" rel="noopener">' + esc(j.url) + '</a>' +
         (j.error ? '<span class="bad">' + esc(j.error) + '</span>' : '') + '</td>' +
@@ -263,7 +264,7 @@
   });
 
   function openPlayer(id, title, name) {
-    var src = 'api/admin/jobs/' + encodeURIComponent(id) + '/file?admin_token=' + encodeURIComponent(token);
+    var src = 'api/admin/jobs/' + encodeURIComponent(id) + '/file';
     var audio = /\.(mp3|m4a|opus|ogg|wav|flac|aac)$/i.test(name);
     $('playertitle').textContent = title;
     $('playerbody').innerHTML = audio ? '<audio controls autoplay preload="metadata"></audio>' : '<video controls autoplay playsinline preload="metadata"></video>';
@@ -301,7 +302,7 @@
     }).catch(function () { });
   }
   $('search').oninput = function () { clearTimeout(searchTimer); searchTimer = setTimeout(function () { loadLog(true); }, 300); };
-  $('export').onclick = function (e) { e.preventDefault(); location.href = 'api/admin/requests/export?admin_token=' + encodeURIComponent(token); };
+  $('export').onclick = function (e) { e.preventDefault(); location.href = 'api/admin/requests/export'; };
   $('clearlog').onclick = function () {
     if (!confirm('Clear the whole request log?')) return;
     api('requests', { method: 'DELETE' }).then(function () { loadLog(true); refresh(); });
@@ -386,7 +387,7 @@
   $('f-backup').addEventListener('submit', function (e) {
     e.preventDefault();
     var a = document.createElement('a');
-    a.href = 'api/admin/backup?releases=' + ($('backuprel').checked ? 'true' : 'false') + '&admin_token=' + encodeURIComponent(token);
+    a.href = 'api/admin/backup?releases=' + ($('backuprel').checked ? 'true' : 'false');
     a.download = '';
     document.body.appendChild(a); a.click(); a.remove();
   });
@@ -458,7 +459,7 @@
     function req(method, url, body, cb, onprog) {
       var x = new XMLHttpRequest();
       x.open(method, url);
-      x.setRequestHeader('X-Admin-Token', token);
+      x.setRequestHeader('X-Haul-Admin', '1');
       if (onprog) x.upload.onprogress = onprog;
       x.onload = function () { var d = {}; try { d = JSON.parse(x.responseText); } catch (e) { } cb(x.status, d); };
       x.onerror = function () { cb(0, {}); };
@@ -477,7 +478,7 @@
       if (i >= files.length) return publish();
       var field = files[i][0], file = files[i][1];
       req('POST', 'api/admin/releases/uploads', null, function (st, d) {
-        if (st === 401) { setToken(null); screen('login'); return; }
+        if (st === 401) { setSignedIn(false); screen('login'); return; }
         if (st !== 200 || !d.id) return fail('Couldn\'t start the upload (error ' + st + ').');
         var offset = 0, tries = 0;
         (function piece() {
@@ -488,7 +489,7 @@
             if (st2 === 413 && chunk > MIN) { chunk = Math.max(MIN, chunk / 4); return piece(); }   // the proxy wants smaller pieces
             if (st2 === 409 && typeof r.size === 'number') { sent += r.size - offset; offset = r.size; return piece(); }
             if ((st2 === 0 || st2 >= 500) && tries++ < 5) return setTimeout(piece, 1000 * tries);   // brief network trouble
-            if (st2 === 401) { setToken(null); screen('login'); return; }
+            if (st2 === 401) { setSignedIn(false); screen('login'); return; }
             fail(typeof r.detail === 'string' ? r.detail : st2 === 413 ? 'The proxy in front of the server refuses even small uploads.' : 'The upload stopped (error ' + st2 + '). Try again.');
           }, function (e) { if (e.lengthComputable) progress(sent + e.loaded); });
         })();
@@ -503,7 +504,7 @@
       staged.forEach(function (kv) { body.append('staged', kv[1]); });
       req('POST', 'api/admin/releases/' + path, body, function (st, d) {
         finish(); box.classList.remove('working');
-        if (st === 401) { setToken(null); screen('login'); return; }
+        if (st === 401) { setSignedIn(false); screen('login'); return; }
         if (st === 0) { setText('Lost the connection while publishing. Reload to see if it went through.', 'bad'); return; }
         if (st >= 400) { setText(typeof d.detail === 'string' ? d.detail : 'Publishing failed (error ' + st + ').', 'bad'); return; }
         setText('✓ ' + (d.apks ? 'Published version ' + d.version + ' (' + d.version_code + ') for ' + d.apks.join(', ') + '. Phones will see the update.'
@@ -754,45 +755,145 @@
 
   // Stats ---------------------------------------------------------------------------------
 
-  var sdays = 30;
+  var sdays = 30, scountry = null, slast = null;
   var SOURCES = { web: 'Website', app: 'Android app', extension: 'Extension', 'legacy-extension': 'Old extension', 'legacy-web': 'Old website', api: 'API' };
+  var langNames = null;
+  try { langNames = new Intl.DisplayNames(['en'], { type: 'language' }); } catch (e) { }
+  function langName(code) { if (!code) return 'Unknown'; try { return (langNames && langNames.of(code)) || code; } catch (e) { return code; } }
+  function num(n) { return (n || 0).toLocaleString(); }
   function barlist(id, rows, label, empty) {
     var max = Math.max(1, Math.max.apply(null, rows.map(function (r) { return r.n; })));
     $(id).innerHTML = rows.map(function (r) {
       return '<div class="brow"><span class="bname">' + label(r) + '</span><span class="btrack"><i style="width:' + Math.max(2, r.n / max * 100) + '%"></i></span><span class="mono">' + r.n + '</span></div>';
     }).join('') || '<p class="empty">' + esc(empty || 'Nothing yet.') + '</p>';
   }
+  // Visitors and page views for each value, as bars with both numbers.
+  function vlist(id, rows, label) {
+    var max = Math.max(1, Math.max.apply(null, rows.map(function (r) { return r.visitors; })));
+    var all = rows.reduce(function (a, r) { return a + r.visitors; }, 0) || 1;
+    $(id).innerHTML = rows.map(function (r) {
+      return '<div class="brow two" title="' + esc(Math.round(r.visitors / all * 100) + '% of visitors') + '"><span class="bname">' + label(r) + '</span><span class="btrack"><i style="width:' + Math.max(2, r.visitors / max * 100) + '%"></i></span>' +
+        '<span class="mono">' + num(r.visitors) + ' <small>· ' + num(r.views) + '</small></span></div>';
+    }).join('') || '<p class="empty">No visits yet.</p>';
+  }
+  function change(now, before) {
+    if (!before) return now ? '<small class="delta up">new</small>' : '';
+    var p = Math.round((now - before) / before * 100);
+    if (!p) return '<small class="delta">0%</small>';
+    return '<small class="delta ' + (p > 0 ? 'up' : 'down') + '">' + (p > 0 ? '▲ ' : '▼ ') + Math.abs(p) + '%</small>';
+  }
+  function vtile(label, value, delta, title) {
+    return '<div class="tile"' + (title ? ' title="' + esc(title) + '"' : '') + '><div class="label">' + esc(label) + '</div><b>' + esc(value) + '</b>' + (delta || '') + '</div>';
+  }
+  function axisEvery(n) { return n <= 14 ? 1 : n <= 31 ? 3 : n <= 92 ? 10 : 30; }
+  function shortDay(d) { return d.length === 10 ? d.slice(5).replace('-', '/') : d; }
+  // Bars: one group per x, each a list of [value, class] drawn side by side (or stacked).
+  function bars(el, rows, keys, opts) {
+    opts = opts || {};
+    var W = 700, H = opts.h || 160, n = rows.length;
+    var max = Math.max(1, Math.max.apply(null, rows.map(function (x) {
+      return opts.stack ? keys.reduce(function (a, k) { return a + (x[k[0]] || 0); }, 0) : Math.max.apply(null, keys.map(function (k) { return x[k[0]] || 0; }));
+    })));
+    var gap = n > 40 ? 1 : 3, bw = W / n - gap, every = opts.every || axisEvery(n);
+    var out = rows.map(function (x, i) {
+      var px = i * (bw + gap), parts = '', y = H - 20;
+      keys.forEach(function (k, j) {
+        var v = x[k[0]] || 0, h = v / max * (H - 20);
+        if (opts.stack) { y -= h; if (h) parts += '<rect x="' + px + '" y="' + y + '" width="' + bw + '" height="' + h + '" class="' + k[1] + '"/>'; }
+        else if (h) {
+          var w = keys.length > 1 ? bw * (j ? 0.55 : 1) : bw, off = keys.length > 1 && j ? (bw - w) / 2 : 0;
+          parts += '<rect x="' + (px + off) + '" y="' + (H - 20 - h) + '" width="' + w + '" height="' + h + '" class="' + k[1] + '"/>';
+        }
+      });
+      return '<g><title>' + esc(opts.tip(x)) + '</title><rect x="' + px + '" y="0" width="' + bw + '" height="' + (H - 20) + '" class="hit"/>' + parts +
+        (i % every === 0 ? '<text x="' + (px + bw / 2) + '" y="' + (H - 4) + '">' + esc(opts.label(x)) + '</text>' : '') + '</g>';
+    }).join('');
+    $(el).innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(opts.aria || 'Chart') + '"><text x="0" y="10" class="ymax">' + max + '</text>' + out + '</svg>';
+  }
+  function renderFilter() {
+    $('sfilter').innerHTML = scountry ? '<span class="chip on">' + flag(scountry === '??' ? '' : scountry) + ' ' + esc(scountry === '??' ? 'Unknown country' : country(scountry)) +
+      ' <button type="button" id="sclear" aria-label="Show all countries">×</button></span>' : '<span class="label">All countries</span>';
+    if (scountry) $('sclear').onclick = function () { scountry = null; loadStats(); };
+  }
+  function renderCountries(r) {
+    var by = {};
+    function row(code) { return by[code] || (by[code] = { code: code, visitors: 0, views: 0, downloads: 0, installs: 0, updates: 0 }); }
+    r.visits.countries.forEach(function (c) { var x = row(c.key); x.visitors = c.visitors; x.views = c.views; });
+    r.countries.forEach(function (c) { row(c.country).downloads = c.n; });
+    (r.install_countries || []).forEach(function (c) { var x = row(c.country); x.installs = c.n || 0; x.updates = c.updates || 0; });
+    var list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) {
+      return (b.visitors - a.visitors) || (b.downloads - a.downloads) || (b.installs - a.installs) || (b.updates - a.updates) || (a.code ? 0 : 1) - (b.code ? 0 : 1);
+    });
+    var all = list.reduce(function (a, x) { return a + x.visitors; }, 0) || 1, q = $('csearch').value.trim().toLowerCase();
+    var known = list.filter(function (x) { return x.code; }).length;
+    $('ccount').textContent = known + (known === 1 ? ' country' : ' countries');
+    var shown = list.filter(function (x) { return !q || country(x.code).toLowerCase().indexOf(q) >= 0 || x.code.toLowerCase() === q; });
+    $('ctable').tBodies[0].innerHTML = shown.map(function (x) {
+      var p = x.visitors / all * 100;
+      return '<tr data-cc="' + esc(x.code || '??') + '" tabindex="0"><td>' + flag(x.code) + ' ' + esc(country(x.code)) + '</td><td class="num mono">' + num(x.visitors) + '</td><td class="num mono">' + num(x.views) +
+        '</td><td class="num mono">' + num(x.downloads) + '</td><td class="num mono">' + num(x.installs) + '</td><td class="num mono">' + num(x.updates) + '</td><td><span class="rate"><i class="warn" style="width:' + p + '%"></i></span><span class="mono small">' + (p >= 10 ? Math.round(p) : p.toFixed(1)) + '%</span></td></tr>';
+    }).join('') || '<tr><td colspan="7" class="empty">' + (q ? 'No country matches.' : 'No visits or downloads yet.') + '</td></tr>';
+    return known;
+  }
   function loadStats() {
-    api('stats?days=' + sdays).then(function (r) {
-      var t = r.installs.totals || {}, total = r.sources.reduce(function (a, x) { return a + x.n; }, 0);
-      var known = r.countries.filter(function (c) { return c.country; });
-      $('stiles').innerHTML = tile('Downloads', total) + tile('App downloads', t.android || 0) + tile('Extension installs', t.extension || 0) +
-        tile('Helper downloads', t.helper || 0) + tile('Countries', known.length);
-      // Stacked bars per day.
-      var d = r.installs.daily, max = Math.max(1, Math.max.apply(null, d.map(function (x) { return x.android + x.extension + x.helper; })));
-      var W = 700, H = 160, gap = d.length > 40 ? 1 : 3, bw = W / d.length - gap, sum = 0;
-      var bars = d.map(function (x, i) {
-        var px = i * (bw + gap), y = H - 20, parts = '';
-        ['android', 'extension', 'helper'].forEach(function (k) {
-          var h = x[k] / max * (H - 20); y -= h; sum += x[k];
-          if (h) parts += '<rect x="' + px + '" y="' + y + '" width="' + bw + '" height="' + h + '" class="c-' + k + '"/>';
-        });
-        var every = d.length <= 14 ? 1 : d.length <= 31 ? 3 : 10;
-        return '<g><title>' + esc(x.day + ': ' + x.android + ' app, ' + x.extension + ' extension, ' + x.helper + ' helper') + '</title>' +
-          '<rect x="' + px + '" y="0" width="' + bw + '" height="' + (H - 20) + '" class="hit"/>' + parts +
-          (i % every === 0 ? '<text x="' + (px + bw / 2) + '" y="' + (H - 4) + '">' + x.day.slice(5).replace('-', '/') + '</text>' : '') + '</g>';
-      }).join('');
-      $('ichart').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Installs per day"><text x="0" y="10" class="ymax">' + max + '</text>' + bars + '</svg>';
-      $('isum').textContent = sum + ' in ' + sdays + ' days';
+    renderFilter();
+    api('stats?days=' + sdays + (scountry ? '&country=' + encodeURIComponent(scountry) : '')).then(function (r) {
+      slast = r;
+      var v = r.visits || {}, T = v.totals || {}, B = v.before || {}, period = sdays === 1 ? 'yesterday' : 'the ' + sdays + ' days before';
+      var perVisit = T.visits ? (T.views / T.visits).toFixed(1) : '0';
+      // Visitors
+      $('vtiles').innerHTML = vtile('Visitors', num(T.visitors), change(T.visitors, B.visitors), 'People, counted once a day. Compared with ' + period + '.') +
+        vtile('Visits', num(T.visits), change(T.visits, B.visits), 'Runs of page views less than 30 minutes apart. Compared with ' + period + '.') +
+        vtile('Page views', num(T.views), change(T.views, B.views), 'Compared with ' + period + '.') +
+        vtile('Pages per visit', perVisit) +
+        vtile('Online now', num(v.online), '', 'Visitors in the last 5 minutes') +
+        (scountry ? '' : vtile('Countries', num((v.countries || []).filter(function (c) { return c.key; }).length)));
+      var s = v.series || [];
+      $('vchartlabel').textContent = sdays === 1 ? 'Visitors and page views per hour today' : 'Visitors and page views per day';
+      bars('vchart', s, [['views', 'c-views'], ['visitors', 'c-visitors']], {
+        every: sdays === 1 ? 3 : 0, aria: 'Visitors per day', label: function (x) { return shortDay(x.label); },
+        tip: function (x) { return x.label + ': ' + x.visitors + ' visitors, ' + x.visits + ' visits, ' + x.views + ' page views'; } });
+      $('vsum').textContent = num(T.visitors) + ' visitors · ' + num(T.views) + ' views';
+      bars('vhours', (v.hours || []).map(function (n, h) { return { h: h, n: n }; }), [['n', 'c-views']], {
+        h: 120, every: 3, aria: 'Page views by hour of day', label: function (x) { return String(x.h).padStart(2, '0'); },
+        tip: function (x) { return String(x.h).padStart(2, '0') + ':00–' + String(x.h).padStart(2, '0') + ':59: ' + x.n + ' page views'; } });
+      $('vtz').textContent = 'server time';
+      var known = renderCountries(r);
+      $('ccard').classList.toggle('hidden', !!scountry);
+      vlist('vpages', v.pages || [], function (x) { return '<span class="mono">' + esc(x.key || '/') + '</span>'; });
+      vlist('ventry', v.entry || [], function (x) { return '<span class="mono">' + esc(x.key || '/') + '</span>'; });
+      vlist('vrefs', v.referrers || [], function (x) { return x.key ? esc(x.key) : '<span class="sub">Direct or unknown</span>'; });
+      vlist('vdevices', v.devices || [], function (x) { return esc(x.key || 'Unknown'); });
+      vlist('vos', v.os || [], function (x) { return esc(x.key || 'Unknown'); });
+      vlist('vbrowsers', v.browsers || [], function (x) { return esc(x.key || 'Unknown'); });
+      vlist('vlangs', v.langs || [], function (x) { return esc(langName(x.key)); });
+      // Downloads
+      var t = r.installs.totals || {}, D = r.downloads || {};
+      $('stiles').innerHTML = tile('Downloads', num(D.total)) + tile('People downloading', num(D.people)) + tile('Failed', num(D.failed), D.failed && D.failed / Math.max(1, D.total) > 0.2) +
+        tile('Data sent', bytes(D.bytes)) + tile('App downloads', num(t.android)) + tile('App updates', num(t.update)) + tile('Extension installs', num(t.extension)) + tile('Helper downloads', num(t.helper));
+      var dd = (D.daily || []).map(function (x) { return { day: x.day, ok: x.n - x.failed, failed: x.failed }; });
+      bars('dchart', dd, [['ok', 'b-ok'], ['failed', 'b-bad']], { stack: true, aria: 'Downloads per day', label: function (x) { return shortDay(x.day); },
+        tip: function (x) { return x.day + ': ' + (x.ok + x.failed) + ' downloads, ' + x.failed + ' failed'; } });
+      $('dsum').textContent = num(D.total) + ' in ' + (sdays === 1 ? 'today' : sdays + ' days');
+      var d = r.installs.daily, sum = d.reduce(function (a, x) { return a + x.android + (x.update || 0) + x.extension + x.helper; }, 0);
+      bars('ichart', d, [['android', 'c-android'], ['update', 'c-update'], ['extension', 'c-extension'], ['helper', 'c-helper']], { stack: true, aria: 'Installs per day',
+        label: function (x) { return shortDay(x.day); }, tip: function (x) { return x.day + ': ' + x.android + ' app, ' + (x.update || 0) + ' app updates, ' + x.extension + ' extension, ' + x.helper + ' helper'; } });
+      $('isum').textContent = sum + ' in ' + (sdays === 1 ? 'today' : sdays + ' days');
       var DETAIL = { universal: 'APK universal', 'arm64-v8a': 'APK arm64', 'armeabi-v7a': 'APK armv7', x86_64: 'APK x86_64', zip: 'Extension .zip', 'firefox-file': 'Firefox file',
         chrome: 'Chrome Web Store', edge: 'Edge Add-ons', firefox: 'Firefox Add-ons', opera: 'Opera Add-ons', store: 'Store link', windows: 'Helper Windows', mac: 'Helper Mac',
         'linux-x64': 'Helper Linux x64', 'linux-arm64': 'Helper Linux ARM64' };
-      $('idetail').innerHTML = r.installs.detail.map(function (x) { return '<span class="chip">' + esc(DETAIL[x.detail] || x.kind + ' ' + x.detail) + ' <b>' + x.n + '</b></span>'; }).join('');
+      $('idetail').innerHTML = r.installs.detail.map(function (x) { return '<span class="chip">' + esc(x.kind === 'update' ? 'Update ' + (DETAIL[x.detail] || x.detail).replace('APK ', '') : DETAIL[x.detail] || x.kind + ' ' + x.detail) + ' <b>' + x.n + '</b></span>'; }).join('');
       barlist('ssites', r.sites, function (x) { return esc(x.site) + (x.failed ? ' <small class="bad">' + x.failed + ' failed</small>' : ''); }, 'No downloads yet.');
-      barlist('scountries', r.countries, function (x) { return flag(x.country) + ' ' + esc(country(x.country)); }, 'No downloads yet.');
-      $('cnote').textContent = r.countries.length && !known.length ? 'Countries come from Cloudflare (the CF-IPCountry header). Downloads from before this update, or without Cloudflare in front, show as Unknown.' : '';
-      barlist('ssources', r.sources, function (x) { return esc(SOURCES[x.source] || x.source); });
-      barlist('skinds', r.kinds, function (x) { return esc(x.kind.charAt(0).toUpperCase() + x.kind.slice(1)); });
+      barlist('ssources', r.sources, function (x) { return esc(SOURCES[x.source] || x.source); }, 'No downloads yet.');
+      barlist('skinds', r.kinds, function (x) { return esc(x.kind.charAt(0).toUpperCase() + x.kind.slice(1)); }, 'No downloads yet.');
+      // Notes about where countries come from
+      var g = r.geo || {}, note = '';
+      if (!r.visit_stats) note = 'Visit stats are off (HAUL_VISIT_STATS=0), so only downloads and installs are counted.';
+      else if (!g.present) note = g.error ? g.error + ' Countries show as Unknown until it works. The server tries again every 6 hours.'
+        : 'The country database is still downloading. Countries show as Unknown for a few minutes, then older downloads are filled in too.';
+      $('snote').textContent = note; show('snote', !!note);
+      $('geostatus').textContent = g.present ? 'Country database: ' + g.source + (g.updated ? ', ' + date(g.updated) : '') : 'No country database yet';
+      $('cnote').textContent = !known && (r.countries.length || (v.countries || []).length) ? 'Nothing has a country yet. Visits and downloads from before this update show as Unknown.' : '';
     }).catch(function () { });
   }
   $('srange').addEventListener('click', function (e) {
@@ -801,6 +902,39 @@
     [].forEach.call(this.children, function (b) { b.setAttribute('aria-checked', String(b === e.target)); });
     loadStats();
   });
+  function pickCountry(e) {
+    var tr = e.target.closest('tr[data-cc]');
+    if (!tr || (e.type === 'keydown' && e.key !== 'Enter')) return;
+    scountry = tr.getAttribute('data-cc'); $('csearch').value = '';
+    loadStats(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  $('ctable').addEventListener('click', pickCountry);
+  $('ctable').addEventListener('keydown', pickCountry);
+  $('csearch').oninput = function () { if (slast) renderCountries(slast); };
+  $('clearvisits').onclick = function () {
+    if (!confirm('Delete all website visit stats? Downloads and installs stay.')) return;
+    api('stats/visits', { method: 'DELETE' }).then(loadStats);
+  };
+  $('sexport').onclick = function () {
+    var r = slast; if (!r) return;
+    var v = r.visits || {}, lines = [['section', 'name', 'visitors', 'page_views', 'downloads', 'installs', 'app_updates']];
+    function q(x) { x = String(x == null ? '' : x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+    (v.series || []).forEach(function (x) { lines.push([sdays === 1 ? 'hour' : 'day', x.label, x.visitors, x.views, '', '']); });
+    [].forEach.call($('ctable').tBodies[0].rows, function (tr) {
+      if (!tr.getAttribute('data-cc')) return;
+      var c = tr.cells; lines.push(['country', c[0].textContent.replace(/^\S+\s/, ''), c[1].textContent, c[2].textContent, c[3].textContent, c[4].textContent, c[5].textContent].map(function (x) { return String(x).replace(/,/g, ''); }));
+    });
+    [['page', v.pages], ['first_page', v.entry], ['referrer', v.referrers], ['device', v.devices], ['os', v.os], ['browser', v.browsers], ['language', v.langs]].forEach(function (p) {
+      (p[1] || []).forEach(function (x) { lines.push([p[0], x.key || '(none)', x.visitors, x.views, '', '']); });
+    });
+    (r.downloads.daily || []).forEach(function (x) { lines.push(['downloads_day', x.day, '', '', x.n, '']); });
+    r.sites.forEach(function (x) { lines.push(['download_site', x.site, '', '', x.n, '']); });
+    var blob = new Blob([lines.map(function (l) { return l.map(q).join(','); }).join('\n')], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'haul-stats-' + (sdays === 1 ? 'today' : sdays + 'd') + (scountry ? '-' + scountry : '') + '.csv';
+    a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  };
 
   // Site settings, blocking and alerts ------------------------------------------------------
 
@@ -979,18 +1113,19 @@
   $('loginform').addEventListener('submit', function (e) {
     e.preventDefault();
     hint('loginhint', '');
-    api('login', { method: 'POST', body: { password: $('password').value } }).then(function (r) {
-      setToken(r.token); $('password').value = ''; screen('panel');
+    api('login', { method: 'POST', body: { password: $('password').value, remember: $('remember').checked } }).then(function () {
+      setSignedIn(true); $('password').value = ''; screen('panel');
     }).catch(function (err) { hint('loginhint', err.message, true); });
   });
   $('logout').onclick = function (e) {
     e.preventDefault();
-    api('logout', { method: 'POST' }).catch(function () { }).finally(function () { setToken(null); screen('login'); });
+    api('logout', { method: 'POST' }).catch(function () { }).finally(function () { setSignedIn(false); screen('login'); });
   };
 
   fetch('api/health').then(function (r) { return r.json(); }).then(function (h) {
     if (!h.admin) return screen('off');
-    if (!token) return screen('login');
-    api('overview').then(function () { screen('panel'); }).catch(function () { });
+    api('session').then(function () { setSignedIn(true); screen('panel'); }).catch(function (err) {
+      if (err.status !== 401 && err.status !== 404) { screen('login'); hint('loginhint', err.message, true); }
+    });
   }).catch(function () { screen('login'); });
 })();
