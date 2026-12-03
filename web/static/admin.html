@@ -38,8 +38,14 @@
 </div>
 
 <div id="panel" class="adm hidden">
-  <aside class="side">
-    <div class="sidetop"><a class="mark" href="./">haul<span>.</span></a><span class="label">Admin</span></div>
+  <header class="mbar">
+    <button type="button" class="menubtn" id="menubtn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <span class="mtitle" id="mtitle">Dashboard</span>
+    <a class="mark" href="./">haul<span>.</span></a>
+  </header>
+  <div class="scrim" id="scrim"></div>
+  <aside class="side" id="sidebar">
+    <div class="sidetop"><a class="mark" href="./">haul<span>.</span></a><span class="label">Admin</span><button type="button" class="menuclose" id="menuclose" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <nav class="sidenav" id="sidenav">
       <div class="navgroup">Overview</div>
       <a href="#dashboard" data-nav="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg><span>Dashboard</span><span class="badge bad hidden" id="nav-alerts"></span></a>

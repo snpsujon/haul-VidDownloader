@@ -107,18 +107,27 @@ ul.picked li span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;whit
 .relcard .relhead{margin-bottom:14px}
 .relcard .rel{border:0;padding:0;margin:0}
 
+.mbar,.scrim,.menuclose{display:none}
+
+/* Phones and small tablets: the sidebar hides off-screen and slides in from the menu button */
 @media (max-width:860px){
-  .adm{grid-template-columns:1fr}
-  .side{position:sticky;top:0;z-index:5;height:auto;flex-direction:row;align-items:center;padding:10px 12px;border-right:0;border-bottom:1px solid var(--divider);overflow-x:auto;overflow-y:hidden}
-  .sidetop{padding:0 8px 0 4px}
-  .sidetop .label,.navgroup{display:none}
-  .sidefoot{flex-direction:row;margin:0 0 0 8px;padding:0;border:0}
-  .sidefoot a{white-space:nowrap}
-  .sidefoot a[target]{display:none}
-  .sidenav{flex-direction:row}
-  .sidenav a{white-space:nowrap;padding:8px 10px}
-  .sidenav a.on{box-shadow:inset 0 -2px 0 var(--signal)}
+  .adm{display:block}
+  .mbar{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:20;height:56px;padding:0 12px 0 6px;background:var(--s1);border-bottom:1px solid var(--divider)}
+  .mbar .mark{margin-left:auto;font-size:24px}
+  .mtitle{font-weight:600;font-size:16px;color:var(--hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .menubtn,.menuclose{width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:10px;background:none;color:var(--hi);cursor:pointer;padding:0}
+  .menubtn:hover,.menuclose:hover{background:var(--s2)}
+  .menubtn svg,.menuclose svg{width:22px;height:22px}
+  .menuclose{margin-left:auto;align-self:center}
+  .sidetop{align-items:center;padding:0 0 10px 10px}
+  .side{position:fixed;top:0;left:0;bottom:0;z-index:40;width:min(290px,84vw);height:auto;padding:12px 12px 16px;border-right:1px solid var(--divider);transform:translateX(-100%);visibility:hidden;transition:transform .25s ease,visibility 0s linear .25s;box-shadow:none}
+  .scrim{display:block;position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .25s ease}
+  .adm.menu-open .side{transform:none;visibility:visible;transition:transform .25s ease;box-shadow:0 0 40px rgba(0,0,0,.35)}
+  .adm.menu-open .scrim{opacity:1;pointer-events:auto}
+  .sidenav a{padding:11px 10px}
   .main{padding:20px 16px 48px}
+}
+@media (prefers-reduced-motion:reduce){.side,.scrim{transition:none !important}}
 }
 
 .sysgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}

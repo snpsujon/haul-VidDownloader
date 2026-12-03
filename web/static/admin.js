@@ -73,10 +73,34 @@
       if (page === 'support') loadSupport();
       if (page === 'site' || page === 'blocking' || page === 'alerts') loadSettings();
     }
-    document.title = (document.querySelector('[data-nav="' + page + '"] span') || {}).textContent + ' · Haul admin';
+    var pageName = (document.querySelector('[data-nav="' + page + '"] span') || {}).textContent;
+    document.title = pageName + ' · Haul admin';
+    $('mtitle').textContent = pageName || 'Admin';
+    setMenu(false);
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
+
+  // Phones: the sidebar is hidden and slides in from the menu button ----------------------------
+
+  var menuMQ = window.matchMedia('(max-width:860px)');
+  function setMenu(open) {
+    open = !!open && menuMQ.matches;
+    $('panel').classList.toggle('menu-open', open);
+    $('menubtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    $('menubtn').setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    document.documentElement.style.overflow = open ? 'hidden' : '';
+    if (open) { var on = document.querySelector('#sidenav a.on') || $('menuclose'); on.focus({ preventScroll: true }); }
+  }
+  $('menubtn').addEventListener('click', function () { setMenu(!$('panel').classList.contains('menu-open')); });
+  $('menuclose').addEventListener('click', function () { setMenu(false); $('menubtn').focus(); });
+  $('scrim').addEventListener('click', function () { setMenu(false); });
+  // Picking the page you're already on doesn't change the #hash, so close on any tap in the menu
+  $('sidebar').addEventListener('click', function (e) { if (e.target.closest('a')) setMenu(false); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && $('panel').classList.contains('menu-open')) { setMenu(false); $('menubtn').focus(); }
+  });
+  (menuMQ.addEventListener ? menuMQ.addEventListener.bind(menuMQ, 'change') : menuMQ.addListener.bind(menuMQ))(function () { setMenu(false); });
 
   function badge(id, text) { var b = $(id); b.textContent = text || ''; b.classList.toggle('hidden', !text); }
 
